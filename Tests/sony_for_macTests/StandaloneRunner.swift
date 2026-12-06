@@ -31,6 +31,7 @@ struct TestRunner {
       ("malformed frames and recovery", suite.testRejectsMalformedFramesAndResynchronizes),
       ("deterministic random stream", suite.testRandomStreamDoesNotPreventSubsequentFrame),
       ("EQ wire shapes", suite.testPresetAndCustomEQWireShapes),
+      ("EQ capability parsing", suite.testEQCapabilityParsing),
       ("invalid payload rejection", suite.testRejectsInvalidPayloads),
       ("valid replies and notifications", suite.testValidRepliesAndNotifications),
       ("listening profiles", suite.testProfilesUseValidCustomCurvesAndListeningModes),

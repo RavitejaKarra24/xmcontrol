@@ -63,15 +63,9 @@ struct EQState: Equatable {
   static let bandLabels = ["Clear Bass", "400 Hz", "1 kHz", "2.5 kHz", "6.3 kHz", "16 kHz"]
 }
 
+/// Presets supported by the WH-1000XM5 (confirmed via `EQEBB_RET_CAPABILITY`).
 enum EQPreset: UInt8, CaseIterable, Identifiable {
   case off = 0x00
-  case rock = 0x01
-  case pop = 0x02
-  case jazz = 0x03
-  case dance = 0x04
-  case edm = 0x05
-  case rAndBHipHop = 0x06
-  case acoustic = 0x07
   case bright = 0x10
   case excited = 0x11
   case mellow = 0x12
@@ -81,19 +75,22 @@ enum EQPreset: UInt8, CaseIterable, Identifiable {
   case bass = 0x16
   case speech = 0x17
   case custom = 0xA0
+  case custom1 = 0xA1
+  case custom2 = 0xA2
 
   var id: UInt8 { rawValue }
+
+  /// Slots whose 6-band curve can be edited directly on the headphones.
+  var isCustomizable: Bool {
+    switch self {
+    case .custom, .custom1, .custom2: return true
+    default: return false
+    }
+  }
 
   var label: String {
     switch self {
     case .off: return "Off"
-    case .rock: return "Rock"
-    case .pop: return "Pop"
-    case .jazz: return "Jazz"
-    case .dance: return "Dance"
-    case .edm: return "EDM"
-    case .rAndBHipHop: return "R&B / Hip-Hop"
-    case .acoustic: return "Acoustic"
     case .bright: return "Bright"
     case .excited: return "Excited"
     case .mellow: return "Mellow"
@@ -102,7 +99,9 @@ enum EQPreset: UInt8, CaseIterable, Identifiable {
     case .treble: return "Treble Boost"
     case .bass: return "Bass Boost"
     case .speech: return "Speech"
-    case .custom: return "Custom"
+    case .custom: return "Manual"
+    case .custom1: return "Custom 1"
+    case .custom2: return "Custom 2"
     }
   }
 }

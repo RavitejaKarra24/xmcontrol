@@ -23,6 +23,7 @@ enum Cmd {
 
   static let getBattery: [UInt8] = [T1Command.powerGetStatus.rawValue, 0x00]
   static let getANC: [UInt8] = [T1Command.ncAsmGetParam.rawValue, ncAsmTypeXM5]
+  static let getEQCapability: [UInt8] = [T1Command.eqebbGetCapability.rawValue, 0x00, 0x01]
   static let getEQ: [UInt8] = [T1Command.eqebbGetParam.rawValue, 0x00]
   static let getVolume: [UInt8] = [T1Command.playGetParam.rawValue, 0x20]
   /// `13 02 <codec>` — verified on the XM5 (AAC on macOS).
@@ -57,15 +58,22 @@ enum Cmd {
     ]
   }
 
+  /// `[58 00 preset 0]` switches to any preset — including Manual / Custom 1 /
+  /// Custom 2 — without overwriting the bands stored in that slot.
+  static func selectEQPreset(_ preset: UInt8) -> [UInt8] {
+    [T1Command.eqebbSetParam.rawValue, 0x00, preset, 0x00]
+  }
+
   /// `[58 00 preset count b1…b6]` or `[58 00 preset 0]` to just pick a preset.
-  /// Bands are wire values (0…20); the device auto-switches to the Custom
-  /// preset as soon as individual bands are written.
+  /// Bands are wire values (0…20); editable slots (Manual, Custom 1, Custom 2)
+  /// carry all 6 bands while built-in presets select by id alone.
   static func setEQ(_ eq: EQState) -> [UInt8] {
+    let writeBands = EQPreset(rawValue: eq.preset)?.isCustomizable == true
     var out: [UInt8] = [
       T1Command.eqebbSetParam.rawValue, 0x00,
-      eq.preset, eq.preset == EQPreset.custom.rawValue ? 6 : 0,
+      eq.preset, writeBands ? 6 : 0,
     ]
-    if eq.preset == EQPreset.custom.rawValue {
+    if writeBands {
       for index in 0..<6 {
         let value = eq.bands.indices.contains(index) ? eq.bands[index] : 10
         out.append(UInt8(clamping: max(0, min(20, value))))
@@ -137,6 +145,30 @@ enum Cmd {
     let ambient = p[4] != 0
     let mode: ANCMode = !enabled ? .off : (ambient ? .ambient : .noiseCancelling)
     return ANCState(mode: mode, ambientLevel: Int(p[6]), voiceFocus: p[5] != 0)
+  }
+
+  /// `51 00 <bands> <levels> <count> (<presetId> <nameLen> <name…>)*`
+  static func parseEQCapability(_ p: [UInt8]) -> [EQPreset]? {
+    guard p.count >= 5,
+      p[0] == T1Command.eqebbRetCapability.rawValue,
+      p[1] == 0x00, p[2] == 6, p[3] >= 1
+    else { return nil }
+    let count = Int(p[4])
+    var offset = 5
+    var presets: [EQPreset] = []
+    for _ in 0..<count {
+      guard offset + 2 <= p.count else { return nil }
+      let id = p[offset]
+      let nameLen = Int(p[offset + 1])
+      offset += 2
+      guard offset + nameLen <= p.count else { return nil }
+      offset += nameLen
+      if let preset = EQPreset(rawValue: id), !presets.contains(preset) {
+        presets.append(preset)
+      }
+    }
+    guard offset == p.count, !presets.isEmpty else { return nil }
+    return presets
   }
 
   /// `57 00 <preset> <count> <b1…bN>` (or `59 …` notify)

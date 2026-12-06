@@ -336,7 +336,7 @@ struct EQSection: View {
         .font(.caption)
         .buttonStyle(.borderless)
 
-        Text(currentPreset == .custom ? "Custom curve · ±10 steps" : "Move any band to create a custom curve")
+        Text(currentPreset?.isCustomizable == true ? "Custom curve · ±10 steps" : "Move any band to create a custom curve")
           .font(.caption2)
           .foregroundStyle(XMTheme.tertiaryText)
           .frame(maxWidth: .infinity, alignment: .center)
@@ -346,7 +346,7 @@ struct EQSection: View {
 
   private var presetMenu: some View {
     Menu {
-      ForEach(EQPreset.allCases) { preset in
+      ForEach(controller.availableEQPresets) { preset in
         Button {
           controller.selectPreset(preset)
         } label: {

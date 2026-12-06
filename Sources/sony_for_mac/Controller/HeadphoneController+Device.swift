@@ -107,6 +107,10 @@ extension HeadphoneController {
     } else if alert.isInformational, now - lastUserActionAt < 10 {
       send(DeviceCmd.answerAlert(alert, positive: true))
       deviceNotice = alert.message
+      if alert.messageType == 0x08 {
+        send(Cmd.getEQ)
+        send(Cmd.getDSEE)
+      }
     } else {
       pendingAlert = alert
     }

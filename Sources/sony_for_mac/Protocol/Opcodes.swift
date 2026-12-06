@@ -28,6 +28,8 @@ enum T1Command: UInt8 {
   case powerSetParam = 0x28
   case powerNtfyParam = 0x29
 
+  case eqebbGetCapability = 0x50
+  case eqebbRetCapability = 0x51
   case eqebbGetParam = 0x56
   case eqebbRetParam = 0x57
   case eqebbSetParam = 0x58

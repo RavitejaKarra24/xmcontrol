@@ -36,6 +36,7 @@ final class HeadphoneController: ObservableObject {
   @Published private(set) var codec: AudioCodec = .unsettled
   @Published private(set) var anc = ANCState()
   @Published private(set) var eq = EQState.flat
+  @Published private(set) var availableEQPresets: [EQPreset] = EQPreset.allCases
   @Published private(set) var dseeOn = false
   @Published private(set) var qualityPrior = true
   @Published private(set) var autoPowerOff: AutoPowerOffSetting = .whenRemoved
@@ -156,6 +157,7 @@ final class HeadphoneController: ObservableObject {
     ambientSendTask?.cancel()
     isReady = false
     initialSettings.removeAll()
+    availableEQPresets = EQPreset.allCases
     battery = nil
     codec = .unsettled
     model = ""
@@ -174,6 +176,7 @@ final class HeadphoneController: ObservableObject {
   private func refreshAll() {
     send(Cmd.getBattery)
     send(Cmd.getANC)
+    send(Cmd.getEQCapability)
     send(Cmd.getEQ)
     send(Cmd.getVolume)
     send(Cmd.getCodec)
@@ -216,7 +219,6 @@ final class HeadphoneController: ObservableObject {
       guard gotHandshakeReply else { return }
       handleTableTwo(frame.payload)
       guard isReady else { return }
-    noteUserAction()
       soundPressureMonitor.receive(frame.payload, at: ProcessInfo.processInfo.systemUptime)
       soundPressure = soundPressureMonitor.state
       return
@@ -248,6 +250,9 @@ final class HeadphoneController: ObservableObject {
       if frame.subType == T1Ext.ncAsmButton {
         if let mode = DeviceCmd.parseNCButton(frame.payload) { ncButtonMode = mode }
       } else if let s = Cmd.parseANC(frame.payload) { anc = s; received("anc") }
+
+    case T1Command.eqebbRetCapability.rawValue:
+      if let presets = Cmd.parseEQCapability(frame.payload) { availableEQPresets = presets }
 
     case T1Command.eqebbRetParam.rawValue,
       T1Command.eqebbNtfyParam.rawValue:
@@ -370,6 +375,7 @@ final class HeadphoneController: ObservableObject {
     send(Cmd.setEQ(eq))
     send(Cmd.setSpeakToChat(false))
     send(Cmd.getANC)
+    send(Cmd.getEQCapability)
     send(Cmd.getEQ)
     send(Cmd.getSpeakToChat)
     notice = reason ?? "\(profile.title) on. Click it again to go back."
@@ -389,6 +395,7 @@ final class HeadphoneController: ObservableObject {
     send(Cmd.setEQ(eq))
     send(Cmd.setSpeakToChat(restore.speakToChat))
     send(Cmd.getANC)
+    send(Cmd.getEQCapability)
     send(Cmd.getEQ)
     send(Cmd.getSpeakToChat)
     notice = "Profile off. Your previous settings are back."
@@ -409,6 +416,7 @@ final class HeadphoneController: ObservableObject {
 
   func restoreEqualizer() {
     guard isReady, let bands = savedEQBands else { return }
+    noteUserAction()
     releaseProfile()
     eqSendTask?.cancel()
     eq = EQState(preset: EQPreset.custom.rawValue, bands: bands)
@@ -471,18 +479,23 @@ final class HeadphoneController: ObservableObject {
     if preset.rawValue != eq.preset { releaseProfile() }
     eqSendTask?.cancel()
     eq.preset = preset.rawValue
-    send(Cmd.setEQ(eq))
+    send(Cmd.selectEQPreset(preset.rawValue))
     send(Cmd.getEQ)
   }
 
-  /// Slider drag: switch to Custom and debounce the actual write.
+  /// Slider drag: keep the active custom slot (or switch to Manual) and debounce the write.
   func setBand(index: Int, wireValue: Int) {
     guard isReady else { return }
-    noteUserAction()
     guard eq.bands.indices.contains(index) else { return }
     let wireValue = max(0, min(20, wireValue))
-    if eq.preset != EQPreset.custom.rawValue || eq.bands[index] != wireValue { releaseProfile() }
-    eq.preset = EQPreset.custom.rawValue
+    guard wireValue != eq.bands[index] else { return }
+    noteUserAction()
+    releaseProfile()
+    let targetPreset: UInt8 =
+      EQPreset(rawValue: eq.preset)?.isCustomizable == true
+      ? eq.preset
+      : EQPreset.custom.rawValue
+    eq.preset = targetPreset
     eq.bands[index] = wireValue
 
     let snapshot = eq

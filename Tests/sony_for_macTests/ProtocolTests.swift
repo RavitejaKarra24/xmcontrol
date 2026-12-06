@@ -66,9 +66,40 @@ final class ProtocolTests: XCTestCase {
   }
 
   func testPresetAndCustomEQWireShapes() {
+    XCTAssertEqual(Cmd.getEQCapability, [0x50, 0x00, 0x01])
+    XCTAssertEqual(Cmd.selectEQPreset(EQPreset.bass.rawValue), [0x58, 0, 0x16, 0])
+    XCTAssertEqual(Cmd.selectEQPreset(EQPreset.custom.rawValue), [0x58, 0, 0xA0, 0])
+    XCTAssertEqual(Cmd.selectEQPreset(EQPreset.custom1.rawValue), [0x58, 0, 0xA1, 0])
     XCTAssertEqual(Cmd.setEQ(EQState(preset: EQPreset.bass.rawValue, bands: [10, 10, 10, 10, 10, 10])), [0x58, 0, 0x16, 0])
     XCTAssertEqual(Cmd.setEQ(EQState(bands: [-1, 99])), [0x58, 0, 0xA0, 6, 0, 20, 10, 10, 10, 10])
+    XCTAssertEqual(Cmd.setEQ(EQState(preset: EQPreset.custom1.rawValue, bands: [10, 8, 10, 5, 8, 8])), [0x58, 0, 0xA1, 6, 10, 8, 10, 5, 8, 8])
     XCTAssertEqual(Cmd.setEQ(.flat).count, 10)
+  }
+
+  func testEQCapabilityParsing() {
+    // Captured WH-1000XM5 firmware 2.5.1 EQEBB_RET_CAPABILITY reply.
+    let xm5Reply: [UInt8] = [
+      0x51, 0x00, 0x06, 0x15, 0x0C,
+      0x00, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00,
+      0x13, 0x00, 0x14, 0x00, 0x15, 0x00, 0x16, 0x00,
+      0x17, 0x00, 0xA0, 0x00, 0xA1, 0x00, 0xA2, 0x00,
+    ]
+    XCTAssertEqual(Cmd.parseEQCapability(xm5Reply), EQPreset.allCases)
+
+    // Unknown preset IDs are skipped while preserving advertised supported presets and inline names.
+    let namedReply: [UInt8] = [
+      0x51, 0x00, 0x06, 0x15, 0x03,
+      0x00, 0x00,
+      0x01, 0x04, 0x52, 0x6F, 0x63, 0x6B, // unsupported "Rock"
+      0x16, 0x00,
+    ]
+    XCTAssertEqual(Cmd.parseEQCapability(namedReply), [.off, .bass])
+
+    // Malformed, truncated, or trailing-byte capability frames are rejected.
+    XCTAssertNil(Cmd.parseEQCapability(Array(xm5Reply.dropLast())))
+    XCTAssertNil(Cmd.parseEQCapability(xm5Reply + [0x00]))
+    XCTAssertNil(Cmd.parseEQCapability([0x51, 0x01, 0x06, 0x15, 0x01, 0x00, 0x00]))
+    XCTAssertNil(Cmd.parseEQCapability([0x51, 0x00, 0x06, 0x15, 0x00]))
   }
 
   func testRejectsInvalidPayloads() {
