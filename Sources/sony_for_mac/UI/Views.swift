@@ -4,7 +4,8 @@ import SwiftUI
 /// the detailed controls.
 struct PanelView: View {
   @EnvironmentObject private var controller: HeadphoneController
-  @Environment(\.openWindow) private var openWindow
+  /// Opens the full dashboard window.
+  var openDashboard: () -> Void = {}
 
   var body: some View {
     VStack(spacing: 0) {
@@ -18,10 +19,7 @@ struct PanelView: View {
             MetricChip(symbol: "ear", text: "\(decibels) dB", tint: XMTheme.accentBright)
               .help("Sound pressure reported by your headphones")
           }
-          Button {
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
-          } label: {
+          Button(action: openDashboard) {
             Label("All controls", systemImage: "arrow.up.right.square")
               .font(.caption.weight(.medium))
           }

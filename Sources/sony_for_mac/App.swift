@@ -1,58 +1,78 @@
 import Combine
 import SwiftUI
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  var controller: HeadphoneController?
-  var automation: Automation?
-  var statusController: StatusItemController?
+  private let controller = HeadphoneController()
+  private lazy var automation = Automation(controller: controller)
+  private var statusController: StatusItemController?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    controller?.ensureStarted()
-    automation?.start()
-    if let controller, let automation {
-      statusController = StatusItemController(controller: controller, automation: automation)
-    }
+    controller.ensureStarted()
+    automation.start()
+    statusController = StatusItemController(controller: controller, automation: automation)
   }
 
-  /// A menu bar app keeps running after its dashboard window closes. Without
-  /// this, SwiftUI quits an app whose only scene is a `Window` when it closes.
+  /// A menu bar app keeps running after its dashboard window closes.
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     false
   }
 
   /// `sonyformac://` links, e.g. from Shortcuts' "Open URLs" action.
   func application(_ application: NSApplication, open urls: [URL]) {
+    urls.forEach { automation.handle($0) }
+  }
+}
+
+/// Plain AppKit entry point rather than a SwiftUI `App`: SwiftUI opens its
+/// first scene at launch, but this menu bar app should show nothing until the
+/// status item is clicked. The dashboard opens only from "All controls".
+@main
+enum SonyForMacMain {
+  static func main() {
     MainActor.assumeIsolated {
-      urls.forEach { automation?.handle($0) }
+      let app = NSApplication.shared
+      let delegate = AppDelegate()
+      app.delegate = delegate
+      app.setActivationPolicy(.accessory)
+      app.run()
     }
   }
 }
 
-@main
-struct SonyForMacApp: App {
-  @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-  @StateObject private var controller: HeadphoneController
-  @StateObject private var automation: Automation
+/// The full dashboard, created on first request and reused afterwards.
+@MainActor
+final class DashboardWindowController: NSObject {
+  private let controller: HeadphoneController
+  private let automation: Automation
+  private var window: NSWindow?
 
-  init() {
-    let c = HeadphoneController()
-    let a = Automation(controller: c)
-    _controller = StateObject(wrappedValue: c)
-    _automation = StateObject(wrappedValue: a)
-    appDelegate.controller = c
-    appDelegate.automation = a
+  init(controller: HeadphoneController, automation: Automation) {
+    self.controller = controller
+    self.automation = automation
   }
 
-  var body: some Scene {
-    Window("sony_for_mac", id: "main") {
-      MainWindowView()
+  func show() {
+    let window = self.window ?? makeWindow()
+    self.window = window
+    NSApp.activate(ignoringOtherApps: true)
+    window.makeKeyAndOrderFront(nil)
+  }
+
+  private func makeWindow() -> NSWindow {
+    let hosting = NSHostingController(
+      rootView: MainWindowView()
         .environmentObject(controller)
-        .environmentObject(automation)
-    }
-    .defaultSize(width: 960, height: 900)
-    .defaultPosition(.center)
-    .windowResizability(.contentMinSize)
-    .windowToolbarStyle(.unifiedCompact)
+        .environmentObject(automation))
+    hosting.sizingOptions = [.minSize]
+    let window = NSWindow(contentViewController: hosting)
+    window.title = "sony_for_mac"
+    window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+    window.toolbarStyle = .unifiedCompact
+    window.isReleasedWhenClosed = false
+    window.setContentSize(NSSize(width: 960, height: 900))
+    window.center()
+    return window
   }
 }
 
@@ -62,11 +82,13 @@ struct SonyForMacApp: App {
 final class StatusItemController: NSObject {
   private let controller: HeadphoneController
   private let popover = NSPopover()
+  private let dashboard: DashboardWindowController
   private var statusItem: NSStatusItem?
   private var cancellables: Set<AnyCancellable> = []
 
   init(controller: HeadphoneController, automation: Automation) {
     self.controller = controller
+    self.dashboard = DashboardWindowController(controller: controller, automation: automation)
     super.init()
 
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -86,7 +108,9 @@ final class StatusItemController: NSObject {
     popover.behavior = .transient
     popover.animates = true
     let hosting = NSHostingController(
-      rootView: PanelView().environmentObject(controller).environmentObject(automation))
+      rootView: PanelView(openDashboard: { [weak self] in self?.openDashboard() })
+        .environmentObject(controller)
+        .environmentObject(automation))
     // Size the popover to the panel's content so it never needs to scroll.
     hosting.sizingOptions = [.preferredContentSize]
     popover.contentViewController = hosting
@@ -123,6 +147,11 @@ final class StatusItemController: NSObject {
       popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
       popover.contentViewController?.view.window?.makeKey()
     }
+  }
+
+  private func openDashboard() {
+    popover.performClose(nil)
+    dashboard.show()
   }
 
   private func showContextMenu() {
