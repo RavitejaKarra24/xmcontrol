@@ -96,11 +96,18 @@ struct StatusHeader: View {
             .foregroundStyle(XMTheme.secondaryText)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Battery \(battery.percent) percent")
+        .accessibilityLabel(batteryAccessibilityLabel(battery))
       }
     }
     .padding(compact ? 10 : 14)
     .xmCardSurface()
+  }
+
+  private func batteryAccessibilityLabel(_ battery: BatteryInfo) -> String {
+    var parts = ["Battery \(battery.percent) percent"]
+    if battery.charging == .charging { parts.append("charging") }
+    if !controller.firmware.isEmpty { parts.append("firmware \(controller.firmware)") }
+    return parts.joined(separator: ", ")
   }
 
   private func transientHeader(
@@ -241,6 +248,7 @@ private struct ListeningModeButton: View {
   let action: () -> Void
 
   @State private var hovered = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     Button(action: action) {
@@ -268,8 +276,8 @@ private struct ListeningModeButton: View {
     .onHover { hovered = $0 }
     .accessibilityLabel(mode.title)
     .accessibilityAddTraits(selected ? .isSelected : [])
-    .animation(.smooth(duration: 0.18), value: selected)
-    .animation(.easeOut(duration: 0.12), value: hovered)
+    .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: selected)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
   }
 
   private var background: some ShapeStyle {
@@ -432,6 +440,7 @@ private struct EQBandControl: View {
         .gesture(
           DragGesture(minimumDistance: 0)
             .onChanged { value in
+              guard height > 0 else { return }
               let normalizedValue = 1 - min(1, max(0, value.location.y / height))
               controller.setBand(
                 index: band.rawValue,
@@ -449,6 +458,7 @@ private struct EQBandControl: View {
     .frame(maxWidth: .infinity)
     .onHover { hovered = $0 }
     .focusable()
+    .focusEffectDisabled()
     .focused($focused)
     .onKeyPress(.upArrow) {
       controller.setBand(index: band.rawValue, wireValue: wireValue + 1)
@@ -512,11 +522,17 @@ struct AudioSection: View {
           MenuValueRow("Sensitivity") {
             Menu {
               ForEach(STCSensitivity.allCases) { sensitivity in
-                Button(sensitivity.label) {
+                Button {
                   controller.setSpeakToChatDetail(
                     sensitivity: sensitivity,
                     timeout: controller.stcTimeout
                   )
+                } label: {
+                  if controller.stcSensitivity == sensitivity {
+                    Label(sensitivity.label, systemImage: "checkmark")
+                  } else {
+                    Text(sensitivity.label)
+                  }
                 }
               }
             } label: {
@@ -529,11 +545,17 @@ struct AudioSection: View {
           MenuValueRow("Resume delay") {
             Menu {
               ForEach(STCTimeout.allCases) { timeout in
-                Button(timeout.label) {
+                Button {
                   controller.setSpeakToChatDetail(
                     sensitivity: controller.stcSensitivity,
                     timeout: timeout
                   )
+                } label: {
+                  if controller.stcTimeout == timeout {
+                    Label(timeout.label, systemImage: "checkmark")
+                  } else {
+                    Text(timeout.label)
+                  }
                 }
               }
             } label: {
@@ -677,7 +699,15 @@ struct PowerSection: View {
       MenuValueRow("Auto power-off") {
         Menu {
           ForEach(AutoPowerOffSetting.allCases) { setting in
-            Button(setting.label) { controller.setAutoPowerOff(setting) }
+            Button {
+              controller.setAutoPowerOff(setting)
+            } label: {
+              if controller.autoPowerOff == setting {
+                Label(setting.label, systemImage: "checkmark")
+              } else {
+                Text(setting.label)
+              }
+            }
           }
         } label: {
           SoftMenuLabel(text: controller.autoPowerOff.label)

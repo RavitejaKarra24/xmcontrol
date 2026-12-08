@@ -25,13 +25,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
+wait_for_exit() {
+  local name="$1"
+  local attempts=0
+  while pgrep -x "$name" >/dev/null 2>&1 && (( attempts < 20 )); do
+    sleep 0.1
+    (( attempts += 1 ))
+  done
+}
+
 ditto "$ROOT/$APP_NAME.app" "$STAGING/$APP_NAME.app"
 codesign --verify --deep --strict "$STAGING/$APP_NAME.app"
 pkill -x "$APP_NAME" 2>/dev/null || true
+wait_for_exit "$APP_NAME"
 # This app was previously named XMControl; quit and retire that build so two
 # copies never fight over the headphone connection.
 LEGACY_APP="$INSTALL_DIR/XMControl.app"
 pkill -x XMControl 2>/dev/null || true
+wait_for_exit XMControl
 if [[ -d "$LEGACY_APP" ]]; then
   mv "$LEGACY_APP" "$STAGING/legacy.app"
   echo "Removed previous XMControl build: $LEGACY_APP"

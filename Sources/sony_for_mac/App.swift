@@ -8,9 +8,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var statusController: StatusItemController?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    setupMainMenu()
     controller.ensureStarted()
     automation.start()
     statusController = StatusItemController(controller: controller, automation: automation)
+  }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    automation.stop()
+    controller.stop()
   }
 
   /// A menu bar app keeps running after its dashboard window closes.
@@ -21,6 +27,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// `sonyformac://` links, e.g. from Shortcuts' "Open URLs" action.
   func application(_ application: NSApplication, open urls: [URL]) {
     urls.forEach { automation.handle($0) }
+  }
+
+  /// Standard menus so ⌘C, ⌘A, ⌘W, ⌘M, and ⌘Q work in the dashboard window.
+  private func setupMainMenu() {
+    let mainMenu = NSMenu()
+
+    let appMenuItem = NSMenuItem()
+    let appMenu = NSMenu()
+    appMenu.addItem(
+      NSMenuItem(
+        title: "Quit sony_for_mac",
+        action: #selector(NSApplication.terminate(_:)),
+        keyEquivalent: "q"
+      ))
+    appMenuItem.submenu = appMenu
+    mainMenu.addItem(appMenuItem)
+
+    let editMenuItem = NSMenuItem()
+    let editMenu = NSMenu(title: "Edit")
+    editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+    editMenu.addItem(
+      NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+    editMenuItem.submenu = editMenu
+    mainMenu.addItem(editMenuItem)
+
+    let windowMenuItem = NSMenuItem()
+    let windowMenu = NSMenu(title: "Window")
+    windowMenu.addItem(
+      NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+    windowMenu.addItem(
+      NSMenuItem(
+        title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+    windowMenuItem.submenu = windowMenu
+    mainMenu.addItem(windowMenuItem)
+
+    NSApp.mainMenu = mainMenu
   }
 }
 
@@ -35,7 +77,9 @@ enum SonyForMacMain {
       let delegate = AppDelegate()
       app.delegate = delegate
       app.setActivationPolicy(.accessory)
-      app.run()
+      withExtendedLifetime(delegate) {
+        app.run()
+      }
     }
   }
 }
@@ -55,6 +99,7 @@ final class DashboardWindowController: NSObject {
   func show() {
     let window = self.window ?? makeWindow()
     self.window = window
+    if window.isMiniaturized { window.deminiaturize(nil) }
     NSApp.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
   }
@@ -96,7 +141,6 @@ final class StatusItemController: NSObject {
 
     if let button = item.button {
       button.image = statusImage()
-      button.image?.size = NSSize(width: 18, height: 18)
       button.title = ""
       button.font = .monospacedDigitSystemFont(
         ofSize: NSFont.systemFontSize(for: .small), weight: .medium)
@@ -132,7 +176,11 @@ final class StatusItemController: NSObject {
     // Status bar buttons fire the action for left *and* right clicks;
     // inspect the current event to tell them apart.
     let event = NSApp.currentEvent
-    if event?.type == .rightMouseUp || event?.type == .otherMouseUp {
+    let isSecondaryClick =
+      event?.type == .rightMouseUp
+      || event?.type == .otherMouseUp
+      || (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true)
+    if isSecondaryClick {
       showContextMenu()
     } else {
       togglePopover()
@@ -156,6 +204,7 @@ final class StatusItemController: NSObject {
 
   private func showContextMenu() {
     guard let button = statusItem?.button else { return }
+    if popover.isShown { popover.performClose(nil) }
 
     let menu = NSMenu()
     let reconnect = NSMenuItem(
@@ -199,21 +248,29 @@ final class StatusItemController: NSObject {
 
   private func statusImage() -> NSImage? {
     let lowBattery: Bool
+    let description: String
     if case .connected = controller.conn, let battery = controller.battery {
-      lowBattery = battery.percent <= 20
+      lowBattery = battery.percent <= 20 && battery.charging != .charging
+      description = lowBattery
+        ? "sony_for_mac, low battery \(battery.percent)%"
+        : "sony_for_mac, battery \(battery.percent)%"
     } else {
       lowBattery = false
+      description = "sony_for_mac"
     }
     let name: String
     switch controller.conn {
     case .connected:
-      name = lowBattery ? "headphones.badge.exclamationmark" : "headphones"
+      name = lowBattery ? "battery.25" : "headphones"
     case .waitingForHeadphones:
       name = "headphones.slash"
     default:
       name = "headphones"
     }
-    let image = NSImage(systemSymbolName: name, accessibilityDescription: "sony_for_mac")
+    let image =
+      NSImage(systemSymbolName: name, accessibilityDescription: description)
+      ?? NSImage(systemSymbolName: "headphones", accessibilityDescription: description)
+    image?.size = NSSize(width: 18, height: 18)
     image?.isTemplate = true
     return image
   }

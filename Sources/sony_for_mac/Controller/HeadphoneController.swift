@@ -65,6 +65,7 @@ final class HeadphoneController: ObservableObject {
   @Published var pairingModeOn: Bool?
   /// A headphone caution waiting for the user's answer.
   @Published var pendingAlert: HeadphoneAlert?
+  var pendingAlertQueue: [HeadphoneAlert] = []
   /// Short feedback for device and multipoint actions.
   @Published var deviceNotice: String?
   var generalSettingSlots: [GeneralSettingKind: UInt8] = [:]
@@ -72,9 +73,23 @@ final class HeadphoneController: ObservableObject {
   var lastUserActionAt: TimeInterval = -.infinity
   var assistantBeforeTouchPanelOff: VoiceAssistantSetting?
   var restoreAssistantWhenTouchPanelOn = false
+  private var cachedHostAddress: String?
   /// This Mac's Bluetooth address in the headphones' "AA:BB:…" form.
-  lazy var hostAddress: String? = IOBluetoothHostController.default()?
-    .addressAsString().flatMap(DeviceCmd.normalizedAddress)
+  /// Never caches nil or an all-zero address so recovery works once Bluetooth is ready.
+  var hostAddress: String? {
+    get {
+      if let cachedHostAddress { return cachedHostAddress }
+      guard let raw = IOBluetoothHostController.default()?.addressAsString(),
+        let normalized = DeviceCmd.normalizedAddress(raw),
+        normalized != "00:00:00:00:00:00"
+      else { return nil }
+      cachedHostAddress = normalized
+      return normalized
+    }
+    set {
+      cachedHostAddress = newValue.flatMap(DeviceCmd.normalizedAddress)
+    }
+  }
   @Published private(set) var savedEQBands: [Int]? = {
     SavedEqualizer.migrateLegacyCurve()
     return SavedEqualizer.load()
@@ -121,6 +136,12 @@ final class HeadphoneController: ObservableObject {
     link.start()
   }
 
+  func stop() {
+    link?.stop()
+    link = nil
+    endSession()
+  }
+
   private func handleLinkState(_ state: SonyLink.State) {
     conn = ConnState(from: state)
     if case .connected = state {
@@ -153,8 +174,11 @@ final class HeadphoneController: ObservableObject {
     pollTimer?.invalidate()
     pollTimer = nil
     eqSendTask?.cancel()
+    eqSendTask = nil
     volumeSendTask?.cancel()
+    volumeSendTask = nil
     ambientSendTask?.cancel()
+    ambientSendTask = nil
     isReady = false
     initialSettings.removeAll()
     availableEQPresets = EQPreset.allCases
@@ -174,16 +198,18 @@ final class HeadphoneController: ObservableObject {
   }
 
   private func refreshAll() {
-    send(Cmd.getBattery)
+    // Request the four settings that gate UI readiness first so startup isn't
+    // delayed behind optional capabilities on the ACK-serialized link.
     send(Cmd.getANC)
-    send(Cmd.getEQCapability)
     send(Cmd.getEQ)
     send(Cmd.getVolume)
+    send(Cmd.getSpeakToChat)
+    send(Cmd.getBattery)
+    send(Cmd.getEQCapability)
     send(Cmd.getCodec)
     send(Cmd.getDSEE)
     send(Cmd.getConnectionMode)
     send(Cmd.getAutoPowerOff)
-    send(Cmd.getSpeakToChat)
     send(Cmd.getSpeakToChatDetail)
     send(Cmd.getDeviceInfo(1))  // model name
     send(Cmd.getDeviceInfo(2))  // firmware version
@@ -219,8 +245,15 @@ final class HeadphoneController: ObservableObject {
       guard gotHandshakeReply else { return }
       handleTableTwo(frame.payload)
       guard isReady else { return }
+      let hadSupport = soundPressureMonitor.support != nil
       soundPressureMonitor.receive(frame.payload, at: ProcessInfo.processInfo.systemUptime)
       soundPressure = soundPressureMonitor.state
+      if soundPressure == .unsupported {
+        soundPressureTimer?.invalidate()
+        soundPressureTimer = nil
+      } else if !hadSupport, case .supported = soundPressureMonitor.support {
+        pollSoundPressure()
+      }
       return
     }
     guard frame.type == Wire.dataMDR, let op = frame.opcode else { return }
@@ -249,18 +282,27 @@ final class HeadphoneController: ObservableObject {
       T1Command.ncAsmNtfyParam.rawValue:
       if frame.subType == T1Ext.ncAsmButton {
         if let mode = DeviceCmd.parseNCButton(frame.payload) { ncButtonMode = mode }
-      } else if let s = Cmd.parseANC(frame.payload) { anc = s; received("anc") }
+      } else if let s = Cmd.parseANC(frame.payload) {
+        if ambientSendTask == nil { anc = s }
+        received("anc")
+      }
 
     case T1Command.eqebbRetCapability.rawValue:
       if let presets = Cmd.parseEQCapability(frame.payload) { availableEQPresets = presets }
 
     case T1Command.eqebbRetParam.rawValue,
       T1Command.eqebbNtfyParam.rawValue:
-      if let e = Cmd.parseEQ(frame.payload) { eq = e; received("eq") }
+      if let e = Cmd.parseEQ(frame.payload) {
+        if eqSendTask == nil { eq = e }
+        received("eq")
+      }
 
     case T1Command.playRetParam.rawValue,
       T1Command.playNtfyParam.rawValue:
-      if let v = Cmd.parseVolume(frame.payload) { volume = v; received("volume") }
+      if let v = Cmd.parseVolume(frame.payload) {
+        if volumeSendTask == nil { volume = v }
+        received("volume")
+      }
 
     case T1Command.audioRetParam.rawValue,
       T1Command.audioNtfyParam.rawValue:
@@ -320,6 +362,7 @@ final class HeadphoneController: ObservableObject {
       let needsMonitoring = !isReady
       isReady = true
       handshakeTimer?.invalidate()
+      handshakeTimer = nil
       if needsMonitoring { startSoundPressureMonitoring() }
     }
   }
@@ -339,7 +382,12 @@ final class HeadphoneController: ObservableObject {
     guard isReady, conn.isUp else { return }
     let payload = soundPressureMonitor.nextRequest(at: ProcessInfo.processInfo.systemUptime)
     soundPressure = soundPressureMonitor.state
-    if let payload { link?.send(payload, type: Wire.dataMDRNo2) }
+    if soundPressure == .unsupported {
+      soundPressureTimer?.invalidate()
+      soundPressureTimer = nil
+      return
+    }
+    if let payload { sendT2(payload) }
   }
 
   func retrySoundPressure() {
@@ -347,7 +395,7 @@ final class HeadphoneController: ObservableObject {
     noteUserAction()
     soundPressureMonitor = SoundPressureMonitor()
     soundPressure = .waiting
-    pollSoundPressure()
+    startSoundPressureMonitoring()
   }
 
   /// Clicking the selected profile again turns it off and restores prior settings.
@@ -362,13 +410,17 @@ final class HeadphoneController: ObservableObject {
   func applyProfile(_ profile: ListeningProfile, reason: String? = nil) {
     guard isReady else { return }
     noteUserAction()
-    if activeProfile == nil {
+    if selectedProfile == nil {
       profileRestorePoint = (anc, eq, speakToChatOn)
     }
     activeProfile = profile
     eqSendTask?.cancel()
+    eqSendTask = nil
     ambientSendTask?.cancel()
-    anc = profile.anc
+    ambientSendTask = nil
+    anc = profile.anc.mode == .ambient
+      ? profile.anc
+      : ANCState(mode: profile.anc.mode, ambientLevel: anc.ambientLevel, voiceFocus: anc.voiceFocus)
     eq = profile.eq
     speakToChatOn = false
     send(Cmd.setANC(anc))
@@ -382,12 +434,20 @@ final class HeadphoneController: ObservableObject {
   }
 
   func clearProfile() {
-    guard isReady, activeProfile != nil else { return }
+    guard isReady else { return }
+    guard selectedProfile != nil else {
+      activeProfile = nil
+      profileRestorePoint = nil
+      return
+    }
+    noteUserAction()
     activeProfile = nil
     guard let restore = profileRestorePoint else { return }
     profileRestorePoint = nil
     eqSendTask?.cancel()
+    eqSendTask = nil
     ambientSendTask?.cancel()
+    ambientSendTask = nil
     anc = restore.anc
     eq = restore.eq
     speakToChatOn = restore.speakToChat
@@ -405,12 +465,14 @@ final class HeadphoneController: ObservableObject {
   private func releaseProfile() {
     activeProfile = nil
     profileRestorePoint = nil
+    notice = nil
   }
 
   func saveEqualizer() {
     guard isReady, eq.bands.count == 6 else { return }
-    savedEQBands = eq.bands
-    UserDefaults.standard.set(eq.bands, forKey: SavedEqualizer.key)
+    let clamped = eq.bands.map { max(0, min(20, $0)) }
+    savedEQBands = clamped
+    UserDefaults.standard.set(clamped, forKey: SavedEqualizer.key)
     notice = "Your EQ curve is saved on this Mac."
   }
 
@@ -419,6 +481,7 @@ final class HeadphoneController: ObservableObject {
     noteUserAction()
     releaseProfile()
     eqSendTask?.cancel()
+    eqSendTask = nil
     eq = EQState(preset: EQPreset.custom.rawValue, bands: bands)
     send(Cmd.setEQ(eq))
     send(Cmd.getEQ)
@@ -430,6 +493,7 @@ final class HeadphoneController: ObservableObject {
     noteUserAction()
     releaseProfile()
     eqSendTask?.cancel()
+    eqSendTask = nil
     eq = .flat
     send(Cmd.setEQ(eq))
     send(Cmd.getEQ)
@@ -442,31 +506,36 @@ final class HeadphoneController: ObservableObject {
     noteUserAction()
     if mode != anc.mode { releaseProfile() }
     ambientSendTask?.cancel()
+    ambientSendTask = nil
     anc.mode = mode
     send(Cmd.setANC(anc))
   }
 
   func setAmbientLevel(_ level: Int) {
     guard isReady else { return }
-    noteUserAction()
     guard anc.mode == .ambient else { return }
     let level = max(1, min(20, level))
-    if level != anc.ambientLevel { releaseProfile() }
+    guard level != anc.ambientLevel else { return }
+    noteUserAction()
+    releaseProfile()
     anc.ambientLevel = level
     let snapshot = anc
     ambientSendTask?.cancel()
     ambientSendTask = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(150))
       guard !Task.isCancelled else { return }
+      self?.ambientSendTask = nil
       self?.send(Cmd.setANC(snapshot))
     }
   }
 
   func setVoiceFocus(_ on: Bool) {
     guard isReady else { return }
+    guard on != anc.voiceFocus else { return }
     noteUserAction()
     releaseProfile()
     ambientSendTask?.cancel()
+    ambientSendTask = nil
     anc.voiceFocus = on
     send(Cmd.setANC(anc))
   }
@@ -478,6 +547,7 @@ final class HeadphoneController: ObservableObject {
     noteUserAction()
     if preset.rawValue != eq.preset { releaseProfile() }
     eqSendTask?.cancel()
+    eqSendTask = nil
     eq.preset = preset.rawValue
     send(Cmd.selectEQPreset(preset.rawValue))
     send(Cmd.getEQ)
@@ -503,6 +573,7 @@ final class HeadphoneController: ObservableObject {
     eqSendTask = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(180))
       guard !Task.isCancelled else { return }
+      self?.eqSendTask = nil
       self?.send(Cmd.setEQ(snapshot))
     }
   }
@@ -549,14 +620,16 @@ final class HeadphoneController: ObservableObject {
   /// Slider drag: debounce like the EQ.
   func setVolume(_ level: Int) {
     guard isReady else { return }
+    let clamped = max(0, min(30, level))
+    guard clamped != volume else { return }
     noteUserAction()
-    volume = max(0, min(30, level))
-    let v = volume
+    volume = clamped
     volumeSendTask?.cancel()
     volumeSendTask = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(120))
       guard !Task.isCancelled else { return }
-      self?.send(Cmd.setVolume(v))
+      self?.volumeSendTask = nil
+      self?.send(Cmd.setVolume(clamped))
     }
   }
 
@@ -573,6 +646,10 @@ final class HeadphoneController: ObservableObject {
   }
 
   func reconnect() {
-    link?.reconnect()
+    if let link {
+      link.reconnect()
+    } else {
+      ensureStarted()
+    }
   }
 }

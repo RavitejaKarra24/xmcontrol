@@ -175,10 +175,14 @@ enum Cmd {
   static func parseEQ(_ p: [UInt8]) -> EQState? {
     guard p.count >= 4,
       p[0] == T1Command.eqebbRetParam.rawValue
-        || p[0] == T1Command.eqebbNtfyParam.rawValue
+        || p[0] == T1Command.eqebbNtfyParam.rawValue,
+      p[1] == 0x00
     else { return nil }
     let count = Int(p[3])
-    guard p[1] == 0x00, count == 6, p.count == 4 + count,
+    if count == 0, p.count == 4, p[2] == EQPreset.off.rawValue {
+      return EQState(preset: p[2], bands: Array(repeating: 10, count: 6))
+    }
+    guard count == 6, p.count == 4 + count,
       p[4...].allSatisfy({ $0 <= 20 }) else { return nil }
     return EQState(preset: p[2], bands: p[4..<(4 + count)].map(Int.init))
   }
@@ -229,7 +233,7 @@ enum Cmd {
     return AutoPowerOffSetting(rawValue: p[2])
   }
 
-  /// Device info block — `37 <type> <len> <ascii…>`.
+  /// Device info block — `05 <type> <len> <ascii…>`.
   static func parseDeviceInfoString(_ p: [UInt8]) -> String? {
     guard p.count > 3, p[0] == T1Command.connectRetDeviceInfo.rawValue else { return nil }
     let n = Int(p[2])

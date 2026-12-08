@@ -54,6 +54,7 @@ final class SonyLink: NSObject {
   /// drop frames that arrive while one is still unacknowledged.
   private var outbox: [(payload: [UInt8], type: UInt8)] = []
   private var awaitingAck = false
+  private var expectedAckSeq: UInt8?
   private var ackTimer: Timer?
   static let ackTimeout: TimeInterval = 0.6
   static let maximumQueuedCommands = 64
@@ -64,11 +65,18 @@ final class SonyLink: NSObject {
 
   /// Watches for the headphones and connects whenever they appear.
   func start() {
+    connectNote?.unregister()
     connectNote = IOBluetoothDevice.register(
       forConnectNotifications: self,
       selector: #selector(deviceConnected(_:device:))
     )
     connect()
+  }
+
+  func stop() {
+    connectNote?.unregister()
+    connectNote = nil
+    disconnect()
   }
 
   func connect() {
@@ -109,6 +117,7 @@ final class SonyLink: NSObject {
     activeDevice = nil
     disconnectNote?.unregister()
     disconnectNote = nil
+    previous?.setDelegate(nil)
     previous?.close()
     parser.reset()
     clearOutbox()
@@ -143,13 +152,22 @@ final class SonyLink: NSObject {
     let next = outbox.removeFirst()
     let data = MDRFraming.encode(type: next.type, seq: seq, payload: next.payload)
     seq = 1 &- seq
+    expectedAckSeq = seq
     awaitingAck = true
     let timer = Timer(timeInterval: Self.ackTimeout, repeats: false) { [weak self] _ in
-      Task { @MainActor in self?.acknowledged() }
+      guard let self else { return }
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { self.acknowledged() }
+      }
     }
     ackTimer = timer
     RunLoop.main.add(timer, forMode: .common)
     write(data, on: channel)
+  }
+
+  private func handleAck(seq receivedSeq: UInt8) {
+    guard awaitingAck, expectedAckSeq == receivedSeq else { return }
+    acknowledged()
   }
 
   /// An ACK arrived, or the wait for one timed out; move on either way.
@@ -157,6 +175,7 @@ final class SonyLink: NSObject {
     ackTimer?.invalidate()
     ackTimer = nil
     awaitingAck = false
+    expectedAckSeq = nil
     sendNext()
   }
 
@@ -165,6 +184,7 @@ final class SonyLink: NSObject {
     ackTimer?.invalidate()
     ackTimer = nil
     awaitingAck = false
+    expectedAckSeq = nil
   }
 
   private func sendAck(for receivedSeq: UInt8) {
@@ -206,7 +226,7 @@ final class SonyLink: NSObject {
 
       var opened: IOBluetoothRFCOMMChannel?
       let result = device.openRFCOMMChannelAsync(&opened, withChannelID: channelID, delegate: self)
-      guard result == kIOReturnSuccess else { continue }
+      guard result == kIOReturnSuccess, let opened else { continue }
       Log.write("link", "opening RFCOMM channel \(channelID)")
 
       parser.reset()
@@ -274,9 +294,11 @@ final class SonyLink: NSObject {
     activeDevice = nil
     disconnectNote?.unregister()
     disconnectNote = nil
+    previous?.setDelegate(nil)
     previous?.close()
     parser.reset()
     clearOutbox()
+    seq = 0
     state = .failed(reason)
     scheduleRetry()
   }
@@ -288,7 +310,10 @@ final class SonyLink: NSObject {
     guard device.name == supportedDeviceName else {
       return
     }
+    if case .connected = state { return }
+    if case .connecting = state { return }
     // The control service isn't immediately ready when the ACL link comes up.
+    cancelRetry()
     scheduleRetry(after: 1.5)
   }
 
@@ -309,14 +334,18 @@ final class SonyLink: NSObject {
 
 extension SonyLink {
   @objc nonisolated func sdpQueryComplete(_ device: IOBluetoothDevice!, status: IOReturn) {
-    Task { @MainActor in
-      guard let device, device == self.activeDevice, case .connecting = self.state else { return }
-      guard status == kIOReturnSuccess else {
-        self.fail("Service lookup failed")
-        return
-      }
-      if !self.openChannel(on: device) {
-        self.fail("Control service not available")
+    let deviceID = device.map(ObjectIdentifier.init)
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, let deviceID, let active = self.activeDevice,
+          ObjectIdentifier(active) == deviceID, case .connecting = self.state else { return }
+        guard status == kIOReturnSuccess else {
+          self.fail("Service lookup failed")
+          return
+        }
+        if !self.openChannel(on: active) {
+          self.fail("Control service not available")
+        }
       }
     }
   }
@@ -328,15 +357,19 @@ extension SonyLink: IOBluetoothRFCOMMChannelDelegate {
   nonisolated func rfcommChannelOpenComplete(
     _ ch: IOBluetoothRFCOMMChannel!, status error: IOReturn
   ) {
+    let channelID = ch.map(ObjectIdentifier.init)
     let name = ch?.getDevice()?.name ?? "Headphones"
-    Task { @MainActor in
-      guard let ch, ch === self.channel, case .connecting = self.state else { return }
-      self.cancelOpenWatchdog()
-      guard error == kIOReturnSuccess else {
-        self.fail("Could not open control channel")
-        return
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, let channelID, let current = self.channel,
+          ObjectIdentifier(current) == channelID, case .connecting = self.state else { return }
+        self.cancelOpenWatchdog()
+        guard error == kIOReturnSuccess else {
+          self.fail("Could not open control channel")
+          return
+        }
+        self.state = .connected(name)
       }
-      self.state = .connected(name)
     }
   }
 
@@ -346,32 +379,45 @@ extension SonyLink: IOBluetoothRFCOMMChannelDelegate {
     length: Int
   ) {
     guard let pointer, length > 0, length <= Int(UInt16.max) else { return }
+    let channelID = ch.map(ObjectIdentifier.init)
     let data = Data(bytes: pointer, count: length)
-    Task { @MainActor in
-      guard let ch, ch === self.channel, case .connected = self.state else { return }
-      for frame in self.parser.feed(data) {
-        guard frame.type != Wire.dataAck else {
-          self.acknowledged()
-          continue
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, let channelID, let current = self.channel,
+          ObjectIdentifier(current) == channelID, case .connected = self.state else { return }
+        for frame in self.parser.feed(data) {
+          guard frame.type != Wire.dataAck else {
+            self.handleAck(seq: frame.seq)
+            continue
+          }
+          self.sendAck(for: frame.seq)
+          guard let stillCurrent = self.channel, ObjectIdentifier(stillCurrent) == channelID else {
+            return
+          }
+          self.onFrame?(frame)
         }
-        self.sendAck(for: frame.seq)
-        guard ch === self.channel else { return }
-        self.onFrame?(frame)
       }
     }
   }
 
   nonisolated func rfcommChannelClosed(_ ch: IOBluetoothRFCOMMChannel!) {
-    Task { @MainActor in
-      guard let ch, ch === self.channel else { return }
-      self.cancelOpenWatchdog()
-      self.channel = nil
-      self.activeDevice = nil
-      self.parser.reset()
-      self.clearOutbox()
-      if case .idle = self.state { return }
-      self.state = .waitingForHeadphones
-      self.scheduleRetry()
+    let channelID = ch.map(ObjectIdentifier.init)
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, let channelID, let current = self.channel,
+          ObjectIdentifier(current) == channelID else { return }
+        self.cancelOpenWatchdog()
+        self.channel = nil
+        self.activeDevice = nil
+        self.disconnectNote?.unregister()
+        self.disconnectNote = nil
+        self.parser.reset()
+        self.clearOutbox()
+        self.seq = 0
+        if case .idle = self.state { return }
+        self.state = .waitingForHeadphones
+        self.scheduleRetry()
+      }
     }
   }
 }

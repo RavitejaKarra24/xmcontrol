@@ -105,8 +105,11 @@ final class MDRFrameParser {
       bufferedByteCount = inner.count
       if inner.count > Self.maximumPayloadLength + 7 {
         reset()
-      } else if inner.count == 6, declaredLength > Self.maximumPayloadLength {
-        reset()
+      } else if inner.count >= 6 {
+        let length = declaredLength
+        if length > Self.maximumPayloadLength || inner.count > length + 7 {
+          reset()
+        }
       }
     }
     return frames

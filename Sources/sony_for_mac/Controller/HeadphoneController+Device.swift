@@ -15,10 +15,12 @@ extension HeadphoneController {
     autoSwitchOn = nil
     pairingModeOn = nil
     pendingAlert = nil
+    pendingAlertQueue = []
     deviceNotice = nil
     generalSettingSlots = [:]
     preconfirmedAlerts = [:]
     lastUserActionAt = -.infinity
+    assistantBeforeTouchPanelOff = nil
     restoreAssistantWhenTouchPanelOn = false
   }
 
@@ -42,9 +44,13 @@ extension HeadphoneController {
     send(Cmd.getEQ)
     send(Cmd.getDSEE)
     send(Cmd.getConnectionMode)
+    send(Cmd.getSpeakToChat)
+    send(DeviceCmd.getPauseWhenRemoved)
     send(DeviceCmd.getNCButton)
     send(DeviceCmd.getVoiceAssistant)
     for slot in generalSettingSlots.values { send(DeviceCmd.getGeneralSetting(slot)) }
+    sendT2(DeviceCmd.getVoiceGuidance)
+    sendT2(DeviceCmd.getAutoSwitch)
     sendT2(DeviceCmd.getPairedDevices)
   }
 
@@ -100,6 +106,7 @@ extension HeadphoneController {
     preconfirmedAlerts = preconfirmedAlerts.filter { now - $0.value < 10 }
     guard alert.needsAnswer else {
       deviceNotice = alert.message
+      resyncAfterAlert()
       return
     }
     if preconfirmedAlerts.removeValue(forKey: alert.messageType) != nil {
@@ -111,14 +118,17 @@ extension HeadphoneController {
         send(Cmd.getEQ)
         send(Cmd.getDSEE)
       }
-    } else {
+    } else if pendingAlert == nil {
       pendingAlert = alert
+    } else if pendingAlert != alert, !pendingAlertQueue.contains(alert) {
+      pendingAlertQueue.append(alert)
     }
   }
 
   func respondToAlert(positive: Bool) {
     guard let alert = pendingAlert else { return }
-    pendingAlert = nil
+    pendingAlert = pendingAlertQueue.isEmpty ? nil : pendingAlertQueue.removeFirst()
+    deviceNotice = nil
     send(DeviceCmd.answerAlert(alert, positive: positive))
     if !positive { resyncAfterAlert() }
   }
@@ -157,10 +167,12 @@ extension HeadphoneController {
   func setTouchPanel(_ on: Bool) {
     guard isReady, let slot = generalSettingSlots[.touchPanel], touchPanelOn != nil else { return }
     noteUserAction()
+    deviceNotice = nil
     if on {
       restoreAssistantWhenTouchPanelOn = true
       preconfirm([0x0C, 0x0D])
     } else {
+      restoreAssistantWhenTouchPanelOn = false
       if voiceAssistant != .unassigned { assistantBeforeTouchPanelOff = voiceAssistant }
       preconfirm([0x0A, 0x0B])
     }
@@ -183,6 +195,8 @@ extension HeadphoneController {
 
   func useDeviceVoiceAssistant() {
     guard isReady, voiceAssistant != nil else { return }
+    noteUserAction()
+    deviceNotice = nil
     send(DeviceCmd.setVoiceAssistant(VoiceAssistantSetting.deviceRaw))
     send(DeviceCmd.getVoiceAssistant)
   }
@@ -192,6 +206,7 @@ extension HeadphoneController {
   func setMultipoint(_ on: Bool) {
     guard isReady, let slot = generalSettingSlots[.multipoint], multipointOn != nil else { return }
     noteUserAction()
+    deviceNotice = nil
     preconfirm([0x06, 0x07])
     send(DeviceCmd.setGeneralSetting(slot, on: on))
   }
@@ -199,6 +214,7 @@ extension HeadphoneController {
   func setAutoSwitch(_ on: Bool) {
     guard isReady, autoSwitchOn != nil else { return }
     noteUserAction()
+    deviceNotice = nil
     autoSwitchOn = on
     sendT2(DeviceCmd.setAutoSwitch(on))
   }
@@ -206,6 +222,7 @@ extension HeadphoneController {
   func setPairingMode(_ on: Bool) {
     guard isReady, pairingModeOn != nil else { return }
     noteUserAction()
+    deviceNotice = nil
     sendT2(DeviceCmd.setPairingMode(on))
     sendT2(DeviceCmd.getPairingMode)
   }

@@ -84,6 +84,16 @@ extension ProtocolTests {
     XCTAssertEqual(result?.action, .connect)
     XCTAssertEqual(result?.succeeded, true)
     XCTAssertEqual(DeviceCmd.parsePlaybackSwitchResult([0x3D, 0x01, 0x02] + ascii("0A:1B:2C:3D:4E:5F"))?.code, 2)
+
+    // Duplicate addresses are deduplicated and control/whitespace names are sanitized.
+    let dupAndControl: [UInt8] =
+      [0x37, 0x02, 0x02]
+      + ascii("0A:1B:2C:3D:4E:5F") + [0x01, 0x00, 0x00, 0x00, 0x04, 0x0A, 0x20, 0x0D, 0x20]
+      + ascii("0a:1b:2c:3d:4e:5f") + [0x00, 0x00, 0x00, 0x00, 0x03] + ascii("Dup")
+      + [0x01]
+    let sanitized = DeviceCmd.parsePairedDevices(dupAndControl)
+    XCTAssertEqual(sanitized?.devices.count, 1)
+    XCTAssertEqual(sanitized?.devices.first?.name, "Unnamed device")
   }
 
   func testRejectsMalformedDeviceControlReplies() {
@@ -118,6 +128,23 @@ extension ProtocolTests {
     controller.lastUserActionAt = -.infinity
     controller.handleDeviceControl([0x99, 0x00, 0x08, 0x01])
     XCTAssertEqual(controller.pendingAlert?.messageType, 0x08)
+
+    // Concurrent alerts queue rather than overwriting the active alert.
+    controller.handleDeviceControl([0x99, 0x00, 0x06, 0x01])
+    XCTAssertEqual(controller.pendingAlert?.messageType, 0x08)
+    controller.respondToAlert(positive: true)
+    XCTAssertEqual(controller.pendingAlert?.messageType, 0x06)
+    controller.respondToAlert(positive: false)
+    XCTAssertNil(controller.pendingAlert)
+
+    // Resetting device controls clears saved assistant state and queued alerts.
+    controller.assistantBeforeTouchPanelOff = .google
+    controller.handleDeviceControl([0x99, 0x00, 0x07, 0x01])
+    controller.handleDeviceControl([0x99, 0x00, 0x06, 0x01])
+    controller.resetDeviceControls()
+    XCTAssertNil(controller.assistantBeforeTouchPanelOff)
+    XCTAssertNil(controller.pendingAlert)
+    XCTAssertTrue(controller.pendingAlertQueue.isEmpty)
   }
 
   @MainActor
@@ -144,16 +171,36 @@ extension ProtocolTests {
   func testURLCommands() {
     func command(_ text: String) -> URLCommand? { URL(string: text).flatMap(URLCommand.init(url:)) }
     XCTAssertEqual(command("sonyformac://mode/nc"), .mode(.noiseCancelling))
+    XCTAssertEqual(command("sonyformac://mode/nc/"), .mode(.noiseCancelling))
     XCTAssertEqual(command("sonyformac://mode/transparency"), .mode(.ambient))
     XCTAssertEqual(command("SonyForMac://mode/off"), .mode(.off))
     XCTAssertEqual(command("sonyformac://mode/next"), .nextMode)
     XCTAssertEqual(command("sonyformac://profile/Focus"), .profile(.focus))
     XCTAssertEqual(command("sonyformac://profile/off"), .profileOff)
+    XCTAssertNil(command("sonyformac://mode/nc/extra"))
+    XCTAssertNil(command("sonyformac://mode"))
     XCTAssertNil(command("sonyformac://profile/party"))
     XCTAssertNil(command("sonyformac://power/off"))
     XCTAssertNil(command("https://mode/nc"))
     XCTAssertEqual(ANCMode.noiseCancelling.next, .ambient)
     XCTAssertEqual(ANCMode.off.next, .noiseCancelling)
+  }
+
+  @MainActor
+  func testHostAddressNormalizationAndEmptyRuleGuard() {
+    let controller = HeadphoneController()
+    controller.hostAddress = "0a-1b-2c-3d-4e-5f"
+    let mac = PairedDevice(address: "0A:1B:2C:3D:4E:5F", name: "Mac", connectionSlot: 1, isPlaybackSource: true)
+    let phone = PairedDevice(address: "11:22:33:44:55:66", name: "Phone", connectionSlot: 2, isPlaybackSource: false)
+    XCTAssertTrue(controller.isThisMac(mac))
+    XCTAssertFalse(controller.isThisMac(phone))
+
+    let suiteName = "sony_for_macTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let automation = Automation(controller: controller, defaults: defaults)
+    automation.addRule(bundleID: "", appName: "Invalid", profile: .focus)
+    XCTAssertTrue(automation.rules.isEmpty)
   }
 
   func testAppRulesIgnoreCorruptPreferences() {

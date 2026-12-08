@@ -125,6 +125,7 @@ extension ProtocolTests {
     XCTAssertNil(monitor.nextRequest(at: 60))
     // A delayed, valid capability reply may recover discovery.
     monitor.receive([7, 0, 1, 0x52, 0], at: 61)
+    XCTAssertEqual(monitor.state, .waiting)
     XCTAssertEqual(monitor.nextRequest(at: 61), [0x5A, 2])
     _ = monitor.nextRequest(at: 68)
     XCTAssertEqual(monitor.state, .unavailable)

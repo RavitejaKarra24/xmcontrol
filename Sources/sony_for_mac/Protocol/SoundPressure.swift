@@ -126,7 +126,7 @@ struct SoundPressureMonitor {
     if support == nil, discoveryAttempts > 0, let discovered = SoundPressureCommand.parseSupport(payload) {
       support = discovered
       lastRequestAt = nil
-      if discovered == .unsupported { state = .unsupported }
+      state = discovered == .unsupported ? .unsupported : .waiting
       return
     }
     guard case .supported(let type) = support, firstReadingRequestAt != nil,

@@ -144,6 +144,26 @@ final class ProtocolTests: XCTestCase {
     }
     XCTAssertEqual(ListeningProfile.aware.anc.mode, .ambient)
     XCTAssertEqual(ListeningProfile.podcast.eq.bands[2], 13)
+    // Non-ambient profiles still match when the headphones preserve voiceFocus/ambientLevel.
+    XCTAssertTrue(
+      ListeningProfile.focus.matches(
+        anc: ANCState(mode: .noiseCancelling, ambientLevel: 12, voiceFocus: true),
+        eq: ListeningProfile.focus.eq,
+        speakToChat: false
+      ))
+    // Ambient profile (.aware) still requires voiceFocus == false and ambientLevel == 20.
+    XCTAssertFalse(
+      ListeningProfile.aware.matches(
+        anc: ANCState(mode: .ambient, ambientLevel: 20, voiceFocus: true),
+        eq: ListeningProfile.aware.eq,
+        speakToChat: false
+      ))
+    // EQ Off may report 0 bands on some firmware; custom presets with 0 bands are still rejected.
+    XCTAssertEqual(
+      Cmd.parseEQ([0x57, 0x00, EQPreset.off.rawValue, 0x00]),
+      EQState(preset: EQPreset.off.rawValue, bands: Array(repeating: 10, count: 6))
+    )
+    XCTAssertNil(Cmd.parseEQ([0x57, 0x00, EQPreset.custom.rawValue, 0x00]))
   }
 
   func testSavedCurveRejectsCorruptPreferences() {

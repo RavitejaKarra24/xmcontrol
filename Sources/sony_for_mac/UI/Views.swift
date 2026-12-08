@@ -124,7 +124,7 @@ struct MainWindowView: View {
             }
             StatusHeader()
             HeadphoneAlertBanner()
-            if !controller.isReady { ConnectionGuide() }
+            if !controller.isReady { ConnectionGuide(showPrivacyNote: false) }
             ProfileSection()
             if controller.isReady {
               HStack(alignment: .top, spacing: 20) {
@@ -208,6 +208,7 @@ private struct ProfileTile: View {
   let action: () -> Void
 
   @State private var hovered = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     Button(action: action) {
@@ -251,7 +252,7 @@ private struct ProfileTile: View {
     .help(selected ? "\(profile.summary)\nClick to turn off and restore your previous settings" : profile.summary)
     .accessibilityLabel(selected ? "Turn off \(profile.title)" : "Apply \(profile.title): \(profile.summary)")
     .accessibilityAddTraits(selected ? .isSelected : [])
-    .animation(.smooth(duration: 0.18), value: selected)
+    .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: selected)
   }
 
   private var background: some ShapeStyle {
@@ -264,6 +265,7 @@ private struct ProfileTile: View {
 
 struct ConnectionGuide: View {
   @EnvironmentObject private var controller: HeadphoneController
+  var showPrivacyNote = true
 
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
@@ -294,7 +296,7 @@ struct ConnectionGuide: View {
         Text("If asked, allow Bluetooth access in System Settings → Privacy & Security.")
           .font(.caption).foregroundStyle(XMTheme.secondaryText)
       }
-      PrivacyNote()
+      if showPrivacyNote { PrivacyNote() }
     }
     .padding(22)
     .xmCardSurface()

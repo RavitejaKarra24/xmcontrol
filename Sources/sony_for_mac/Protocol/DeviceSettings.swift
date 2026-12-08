@@ -392,6 +392,7 @@ enum DeviceCmd {
     guard count <= 16 else { return nil }
     var offset = 3
     var raw: [(address: String, slot: UInt8, name: String)] = []
+    var seenAddresses: Set<String> = []
     for _ in 0..<count {
       guard offset + 22 <= p.count,
         let address = parseAddress(Array(p[offset..<(offset + 17)])) else { return nil }
@@ -401,9 +402,13 @@ enum DeviceCmd {
       let length = Int(p[offset])
       offset += 1
       guard offset + length <= p.count else { return nil }
-      let name = String(decoding: p[offset..<(offset + length)], as: UTF8.self)
+      let decoded = String(decoding: p[offset..<(offset + length)], as: UTF8.self)
+      let sanitized = String(decoded.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+        .trimmingCharacters(in: .whitespacesAndNewlines)
       offset += length
-      raw.append((address, slot, name))
+      let normalized = normalizedAddress(address) ?? address
+      guard seenAddresses.insert(normalized).inserted else { continue }
+      raw.append((address, slot, sanitized))
     }
     guard offset + 1 == p.count else { return nil }
     let playbackSlot = p[offset]

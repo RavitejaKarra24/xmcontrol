@@ -18,10 +18,16 @@ struct HeadphoneAlertBanner: View {
           .fixedSize(horizontal: false, vertical: true)
         HStack {
           Spacer()
-          Button("Cancel") { controller.respondToAlert(positive: false) }
-          Button("Continue") { controller.respondToAlert(positive: true) }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
+          if alert.actionType == 0x01 {
+            Button("Cancel") { controller.respondToAlert(positive: false) }
+            Button("Continue") { controller.respondToAlert(positive: true) }
+              .buttonStyle(.borderedProminent)
+              .keyboardShortcut(.defaultAction)
+          } else {
+            Button("OK") { controller.respondToAlert(positive: true) }
+              .buttonStyle(.borderedProminent)
+              .keyboardShortcut(.defaultAction)
+          }
         }
         .controlSize(.small)
       }
@@ -54,77 +60,99 @@ struct ControlsSection: View {
   @EnvironmentObject private var controller: HeadphoneController
   @State private var confirmingTouchPanelOff = false
 
+  private var hasAnyControl: Bool {
+    controller.touchPanelOn != nil || controller.voiceAssistant != nil
+      || controller.ncButtonMode != nil || controller.pauseWhenRemoved != nil
+      || controller.voiceGuidanceOn != nil
+  }
+
+  private var hasTouchGroup: Bool {
+    controller.touchPanelOn != nil || controller.voiceAssistant != nil
+  }
+
   var body: some View {
-    ControlCard("Headphone controls", symbol: "hand.tap.fill") {
-      if let touchPanel = controller.touchPanelOn {
-        FeatureToggleRow(
-          symbol: "hand.tap",
-          title: "Touch panel",
-          subtitle: "Tap and swipe the right ear cup",
-          isOn: Binding(
-            get: { touchPanel },
-            set: { on in
-              if on { controller.setTouchPanel(true) } else { confirmingTouchPanelOff = true }
-            }
+    if hasAnyControl {
+      ControlCard("Headphone controls", symbol: "hand.tap.fill") {
+        if let touchPanel = controller.touchPanelOn {
+          FeatureToggleRow(
+            symbol: "hand.tap",
+            title: "Touch panel",
+            subtitle: "Tap and swipe the right ear cup",
+            isOn: Binding(
+              get: { touchPanel },
+              set: { on in
+                if on { controller.setTouchPanel(true) } else { confirmingTouchPanelOff = true }
+              }
+            )
           )
-        )
-        .confirmationDialog("Turn off the touch panel?", isPresented: $confirmingTouchPanelOff) {
-          Button("Turn off") { controller.setTouchPanel(false) }
-          Button("Cancel", role: .cancel) {}
-        } message: {
-          Text("Taps and swipes will stop working, including playback, volume, Quick Attention and the voice assistant. sony_for_mac restores Siri when you turn it back on.")
-        }
-      }
-
-      if let assistant = controller.voiceAssistant {
-        MenuValueRow("Touch and hold") {
-          if assistant == .unassigned, controller.touchPanelOn == true {
-            Button("Use Siri") { controller.useDeviceVoiceAssistant() }
-              .controlSize(.small)
-              .help("Assign this Mac's or phone's voice assistant to touch and hold")
-          } else {
-            Text(assistant.label)
-              .font(.caption.weight(.medium))
-              .foregroundStyle(XMTheme.secondaryText)
+          .confirmationDialog("Turn off the touch panel?", isPresented: $confirmingTouchPanelOff) {
+            Button("Turn off") { controller.setTouchPanel(false) }
+            Button("Cancel", role: .cancel) {}
+          } message: {
+            Text("Taps and swipes will stop working, including playback, volume, Quick Attention and the voice assistant. sony_for_mac restores Siri when you turn it back on.")
           }
         }
-        .padding(.leading, 39)
-      }
 
-      if let mode = controller.ncButtonMode {
-        InsetDivider()
-        MenuValueRow("NC/AMB button") {
-          Menu {
-            ForEach(NCButtonMode.allCases) { option in
-              Button(option.label) { controller.setNCButtonMode(option) }
+        if let assistant = controller.voiceAssistant {
+          MenuValueRow("Touch and hold") {
+            if assistant == .unassigned, controller.touchPanelOn == true {
+              Button("Use Siri") { controller.useDeviceVoiceAssistant() }
+                .controlSize(.small)
+                .help("Assign this Mac's or phone's voice assistant to touch and hold")
+            } else {
+              Text(assistant.label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(XMTheme.secondaryText)
             }
-          } label: {
-            SoftMenuLabel(text: mode.shortLabel)
           }
-          .menuStyle(.borderlessButton)
-          .fixedSize()
-          .help("Modes the button on the left ear cup cycles through")
+          .padding(.leading, 39)
         }
-      }
 
-      if let pause = controller.pauseWhenRemoved {
-        InsetDivider()
-        FeatureToggleRow(
-          symbol: "pause.circle",
-          title: "Pause when taken off",
-          subtitle: "Resume when you put them back on",
-          isOn: Binding(get: { pause }, set: { controller.setPauseWhenRemoved($0) })
-        )
-      }
+        if let mode = controller.ncButtonMode {
+          if hasTouchGroup { InsetDivider() }
+          MenuValueRow("NC/AMB button") {
+            Menu {
+              ForEach(NCButtonMode.allCases) { option in
+                Button {
+                  controller.setNCButtonMode(option)
+                } label: {
+                  if mode == option {
+                    Label(option.label, systemImage: "checkmark")
+                  } else {
+                    Text(option.label)
+                  }
+                }
+              }
+            } label: {
+              SoftMenuLabel(text: mode.shortLabel)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Modes the button on the left ear cup cycles through")
+          }
+        }
 
-      if let guidance = controller.voiceGuidanceOn {
-        InsetDivider()
-        FeatureToggleRow(
-          symbol: "text.bubble",
-          title: "Voice guidance",
-          subtitle: "Spoken battery, mode and connection updates",
-          isOn: Binding(get: { guidance }, set: { controller.setVoiceGuidance($0) })
-        )
+        if let pause = controller.pauseWhenRemoved {
+          if hasTouchGroup || controller.ncButtonMode != nil { InsetDivider() }
+          FeatureToggleRow(
+            symbol: "pause.circle",
+            title: "Pause when taken off",
+            subtitle: "Resume when you put them back on",
+            isOn: Binding(get: { pause }, set: { controller.setPauseWhenRemoved($0) })
+          )
+        }
+
+        if let guidance = controller.voiceGuidanceOn {
+          if hasTouchGroup || controller.ncButtonMode != nil || controller.pauseWhenRemoved != nil {
+            InsetDivider()
+          }
+          FeatureToggleRow(
+            symbol: "text.bubble",
+            title: "Voice guidance",
+            subtitle: "Spoken battery, mode and connection updates",
+            isOn: Binding(get: { guidance }, set: { controller.setVoiceGuidance($0) })
+          )
+        }
       }
     }
   }
@@ -134,8 +162,15 @@ struct ControlsSection: View {
 
 struct DevicesSection: View {
   @EnvironmentObject private var controller: HeadphoneController
-  @State private var multipointChange: Bool?
+  @State private var confirmingMultipoint = false
+  @State private var pendingMultipoint: Bool?
+  @State private var confirmingForget = false
   @State private var deviceToForget: PairedDevice?
+
+  private var hasMultipointGroup: Bool {
+    controller.multipointOn != nil
+      || (controller.autoSwitchOn != nil && controller.multipointOn != false)
+  }
 
   var body: some View {
     ControlCard("Devices", symbol: "laptopcomputer.and.iphone", trailing: {
@@ -153,19 +188,26 @@ struct DevicesSection: View {
           symbol: "point.3.connected.trianglepath.dotted",
           title: "Connect to 2 devices",
           subtitle: "Stay connected to this Mac and another device",
-          isOn: Binding(get: { multipoint }, set: { multipointChange = $0 })
+          isOn: Binding(
+            get: { multipoint },
+            set: {
+              pendingMultipoint = $0
+              confirmingMultipoint = true
+            }
+          )
         )
         .confirmationDialog(
-          multipointChange == true ? "Connect to two devices?" : "Connect to one device only?",
-          isPresented: Binding(get: { multipointChange != nil }, set: { if !$0 { multipointChange = nil } })
-        ) {
-          Button(multipointChange == true ? "Turn on" : "Turn off") {
-            if let on = multipointChange { controller.setMultipoint(on) }
-            multipointChange = nil
+          pendingMultipoint == true ? "Connect to two devices?" : "Connect to one device only?",
+          isPresented: $confirmingMultipoint,
+          presenting: pendingMultipoint
+        ) { targetOn in
+          Button(targetOn ? "Turn on" : "Turn off") {
+            controller.setMultipoint(targetOn)
+            pendingMultipoint = nil
           }
-          Button("Cancel", role: .cancel) { multipointChange = nil }
-        } message: {
-          Text(multipointChange == true
+          Button("Cancel", role: .cancel) { pendingMultipoint = nil }
+        } message: { targetOn in
+          Text(targetOn
             ? "Your headphones will reconnect. With two devices connected, LDAC is unavailable."
             : "Your headphones will reconnect and keep only one device connected.")
         }
@@ -181,7 +223,7 @@ struct DevicesSection: View {
       }
 
       if let list = controller.pairedDevices {
-        InsetDivider()
+        if hasMultipointGroup { InsetDivider() }
         if list.devices.isEmpty {
           Text("No paired devices reported.")
             .font(.caption).foregroundStyle(XMTheme.secondaryText)
@@ -190,13 +232,16 @@ struct DevicesSection: View {
           PairedDeviceRow(
             device: device,
             isThisMac: controller.isThisMac(device),
-            onForget: { deviceToForget = device }
+            onForget: {
+              deviceToForget = device
+              confirmingForget = true
+            }
           )
         }
       }
 
       if let pairing = controller.pairingModeOn {
-        InsetDivider()
+        if hasMultipointGroup || controller.pairedDevices != nil { InsetDivider() }
         HStack(spacing: 10) {
           Image(systemName: pairing ? "dot.radiowaves.left.and.right" : "plus.circle")
             .foregroundStyle(pairing ? XMTheme.success : XMTheme.accentBright)
@@ -218,14 +263,15 @@ struct DevicesSection: View {
     }
     .confirmationDialog(
       "Forget \(deviceToForget?.name ?? "this device")?",
-      isPresented: Binding(get: { deviceToForget != nil }, set: { if !$0 { deviceToForget = nil } })
-    ) {
+      isPresented: $confirmingForget,
+      presenting: deviceToForget
+    ) { device in
       Button("Forget device", role: .destructive) {
-        if let device = deviceToForget { controller.forget(device) }
+        controller.forget(device)
         deviceToForget = nil
       }
       Button("Cancel", role: .cancel) { deviceToForget = nil }
-    } message: {
+    } message: { _ in
       Text("Your headphones remove this pairing. To use them with that device again, pair it from scratch.")
     }
   }
@@ -262,34 +308,40 @@ private struct PairedDeviceRow: View {
       }
       Spacer(minLength: 8)
       if device.isConnected, !device.isPlaybackSource {
-        Button("Play here") { controller.playOn(device) }
+        Button(isThisMac ? "Play here" : "Switch") { controller.playOn(device) }
           .controlSize(.small)
           .help("Make \(device.name) the playback source")
       }
-      Menu {
-        if device.isConnected {
-          if !device.isPlaybackSource {
-            Button("Play from this device") { controller.playOn(device) }
+      if hasMenuActions {
+        Menu {
+          if device.isConnected {
+            if !device.isPlaybackSource {
+              Button("Play from this device") { controller.playOn(device) }
+            }
+            if !isThisMac {
+              Button("Disconnect") { controller.disconnect(device) }
+            }
+          } else {
+            Button("Connect") { controller.connect(device) }
           }
           if !isThisMac {
-            Button("Disconnect") { controller.disconnect(device) }
+            Divider()
+            Button("Forget…", role: .destructive, action: onForget)
           }
-        } else {
-          Button("Connect") { controller.connect(device) }
+        } label: {
+          Image(systemName: "ellipsis.circle")
         }
-        if !isThisMac {
-          Divider()
-          Button("Forget…", role: .destructive, action: onForget)
-        }
-      } label: {
-        Image(systemName: "ellipsis.circle")
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Actions for \(device.name)")
       }
-      .menuStyle(.borderlessButton)
-      .menuIndicator(.hidden)
-      .fixedSize()
-      .accessibilityLabel("Actions for \(device.name)")
     }
     .accessibilityElement(children: .contain)
+  }
+
+  private var hasMenuActions: Bool {
+    !isThisMac || !device.isPlaybackSource || !device.isConnected
   }
 
   private var status: String {
@@ -320,8 +372,10 @@ struct CompactDevicesBar: View {
             if device.isPlaybackSource {
               Text("Playing").font(.caption2).foregroundStyle(XMTheme.success)
             } else {
-              Button("Play here") { controller.playOn(device) }
-                .controlSize(.mini)
+              Button(controller.isThisMac(device) ? "Play here" : "Switch") {
+                controller.playOn(device)
+              }
+              .controlSize(.mini)
             }
           }
         }
@@ -379,8 +433,7 @@ struct AutomationSection: View {
       )
       if automation.hotkeysEnabled {
         VStack(alignment: .leading, spacing: 5) {
-          ForEach(HotKeyCenter.bindings.indices, id: \.self) { index in
-            let binding = HotKeyCenter.bindings[index]
+          ForEach(HotKeyCenter.bindings) { binding in
             HStack {
               Text(binding.label)
                 .font(.caption.monospaced().weight(.semibold))
@@ -429,7 +482,15 @@ private struct AppRuleRow: View {
       Spacer(minLength: 6)
       Menu {
         ForEach(ListeningProfile.allCases) { profile in
-          Button(profile.title) { automation.setProfile(profile, for: rule) }
+          Button {
+            automation.setProfile(profile, for: rule)
+          } label: {
+            if rule.listeningProfile == profile {
+              Label(profile.title, systemImage: "checkmark")
+            } else {
+              Text(profile.title)
+            }
+          }
         }
       } label: {
         SoftMenuLabel(text: rule.listeningProfile?.title ?? "—")
@@ -447,9 +508,23 @@ private struct AppRuleRow: View {
   }
 
   private var icon: NSImage {
-    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: rule.bundleID) {
-      return NSWorkspace.shared.icon(forFile: url.path)
+    AppIconCache.icon(forBundleID: rule.bundleID)
+  }
+}
+
+@MainActor
+private enum AppIconCache {
+  private static var cache: [String: NSImage] = [:]
+
+  static func icon(forBundleID bundleID: String) -> NSImage {
+    if let cached = cache[bundleID] { return cached }
+    let image: NSImage
+    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+      image = NSWorkspace.shared.icon(forFile: url.path)
+    } else {
+      image = NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
     }
-    return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
+    cache[bundleID] = image
+    return image
   }
 }

@@ -46,8 +46,8 @@ enum ListeningProfile: String, CaseIterable, Identifiable {
   }
 
   func matches(anc: ANCState, eq: EQState, speakToChat: Bool) -> Bool {
-    anc.mode == self.anc.mode && !anc.voiceFocus
-      && (anc.mode != .ambient || anc.ambientLevel == self.anc.ambientLevel)
+    anc.mode == self.anc.mode
+      && (anc.mode != .ambient || (!anc.voiceFocus && anc.ambientLevel == self.anc.ambientLevel))
       && eq == self.eq && !speakToChat
   }
 }

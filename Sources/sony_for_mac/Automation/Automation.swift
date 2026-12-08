@@ -26,7 +26,8 @@ enum URLCommand: Equatable {
 
   init?(url: URL) {
     guard url.scheme?.lowercased() == Self.scheme, let host = url.host?.lowercased() else { return nil }
-    let value = url.pathComponents.dropFirst().first?.lowercased() ?? ""
+    let parts = url.pathComponents.dropFirst().filter { $0 != "/" }
+    guard parts.count == 1, let value = parts.first?.lowercased() else { return nil }
     switch (host, value) {
     case ("mode", "nc"), ("mode", "noise-cancelling"): self = .mode(.noiseCancelling)
     case ("mode", "transparency"), ("mode", "ambient"): self = .mode(.ambient)
@@ -67,9 +68,13 @@ final class Automation: ObservableObject {
   private let hotkeys = HotKeyCenter()
   private var cancellables: Set<AnyCancellable> = []
   private var activationObserver: NSObjectProtocol?
-  /// The profile automation applied, and what was selected before it.
+  private var started = false
+  /// The profile automation applied, the app rule that triggered it, and what was selected before it.
   private var automaticProfile: ListeningProfile?
+  private var automaticRuleBundleID: String?
   private var profileBeforeAutomation: ListeningProfile?
+  /// App bundle ID whose rule the user manually overrode while it remained frontmost.
+  private var overriddenBundleID: String?
   private var pendingURLCommand: (command: URLCommand, at: Date)?
 
   init(controller: HeadphoneController, defaults: UserDefaults = .standard) {
@@ -81,6 +86,8 @@ final class Automation: ObservableObject {
   }
 
   func start() {
+    guard !started else { return }
+    started = true
     activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -90,19 +97,39 @@ final class Automation: ObservableObject {
       .removeDuplicates()
       .sink { [weak self] ready in
         guard ready else {
-          self?.automaticProfile = nil
-          self?.profileBeforeAutomation = nil
+          self?.clearAutomationTracking()
           return
         }
         Task { @MainActor in
-          self?.runPendingURLCommand()
-          self?.evaluateFrontmostApp()
+          guard let self else { return }
+          if !self.runPendingURLCommand() {
+            self.evaluateFrontmostApp()
+          }
         }
       }
       .store(in: &cancellables)
 
     hotkeys.onHotKey = { [weak self] key in self?.perform(key) }
     hotkeys.setEnabled(hotkeysEnabled)
+  }
+
+  func stop() {
+    guard started else { return }
+    started = false
+    if let observer = activationObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(observer)
+      activationObserver = nil
+    }
+    cancellables.removeAll()
+    hotkeys.setEnabled(false)
+    clearAutomationTracking()
+  }
+
+  private func clearAutomationTracking() {
+    automaticProfile = nil
+    automaticRuleBundleID = nil
+    profileBeforeAutomation = nil
+    overriddenBundleID = nil
   }
 
   // MARK: Rules
@@ -114,25 +141,41 @@ final class Automation: ObservableObject {
   }
 
   func addRule(bundleID: String, appName: String, profile: ListeningProfile) {
-    guard bundleID != Bundle.main.bundleIdentifier else { return }
+    guard !bundleID.isEmpty, bundleID != Bundle.main.bundleIdentifier else { return }
     rules.removeAll { $0.bundleID == bundleID }
     rules.append(AppProfileRule(bundleID: bundleID, appName: appName, profile: profile.rawValue))
     rules.sort { $0.appName.localizedCaseInsensitiveCompare($1.appName) == .orderedAscending }
     saveRules()
-    evaluateFrontmostApp()
+    if overriddenBundleID == bundleID { overriddenBundleID = nil }
+    if automaticRuleBundleID == bundleID, appProfilesEnabled, controller.isReady {
+      applyRule(AppProfileRule(bundleID: bundleID, appName: appName, profile: profile.rawValue), profile: profile)
+    } else {
+      evaluateFrontmostApp()
+    }
   }
 
   func setProfile(_ profile: ListeningProfile, for rule: AppProfileRule) {
-    guard let index = rules.firstIndex(of: rule) else { return }
+    guard let index = rules.firstIndex(where: { $0.bundleID == rule.bundleID }) else { return }
     rules[index].profile = profile.rawValue
+    let updated = rules[index]
     saveRules()
-    evaluateFrontmostApp()
+    if overriddenBundleID == updated.bundleID { overriddenBundleID = nil }
+    if automaticRuleBundleID == updated.bundleID, appProfilesEnabled, controller.isReady {
+      applyRule(updated, profile: profile)
+    } else {
+      evaluateFrontmostApp()
+    }
   }
 
   func removeRule(_ rule: AppProfileRule) {
-    rules.removeAll { $0 == rule }
+    rules.removeAll { $0.bundleID == rule.bundleID }
     saveRules()
-    evaluateFrontmostApp()
+    if overriddenBundleID == rule.bundleID { overriddenBundleID = nil }
+    if automaticRuleBundleID == rule.bundleID {
+      leaveAutomaticProfile()
+    } else {
+      evaluateFrontmostApp()
+    }
   }
 
   /// Lets the user pick an app bundle to add a rule for.
@@ -146,8 +189,8 @@ final class Automation: ObservableObject {
     NSApp.activate(ignoringOtherApps: true)
     guard panel.runModal() == .OK, let url = panel.url,
       let bundle = Bundle(url: url), let bundleID = bundle.bundleIdentifier else { return }
-    let name = FileManager.default.displayName(atPath: url.path)
-      .replacingOccurrences(of: ".app", with: "")
+    let displayName = FileManager.default.displayName(atPath: url.path)
+    let name = displayName.hasSuffix(".app") ? String(displayName.dropLast(4)) : displayName
     addRule(bundleID: bundleID, appName: name, profile: profile)
   }
 
@@ -158,25 +201,50 @@ final class Automation: ObservableObject {
   // MARK: Frontmost app
 
   private func evaluateFrontmostApp() {
+    guard let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return }
+    evaluateApp(bundleID: bundleID)
+  }
+
+  func evaluateApp(bundleID: String) {
     guard appProfilesEnabled, controller.isReady,
-      let app = NSWorkspace.shared.frontmostApplication,
-      app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-    if let rule = rules.first(where: { $0.bundleID == app.bundleIdentifier }),
+      bundleID != Bundle.main.bundleIdentifier else { return }
+    if bundleID == overriddenBundleID { return }
+    if bundleID == automaticRuleBundleID {
+      // User returned to the same ruled app after manually overriding settings.
+      if controller.selectedProfile != automaticProfile {
+        automaticProfile = nil
+        automaticRuleBundleID = nil
+        profileBeforeAutomation = nil
+        overriddenBundleID = bundleID
+      }
+      return
+    }
+    overriddenBundleID = nil
+    if let rule = rules.first(where: { $0.bundleID == bundleID }),
       let profile = rule.listeningProfile
     {
-      guard controller.selectedProfile != profile else { return }
-      if automaticProfile == nil { profileBeforeAutomation = controller.selectedProfile }
-      automaticProfile = profile
-      controller.applyProfile(profile, reason: "\(profile.title) on for \(rule.appName).")
+      applyRule(rule, profile: profile)
     } else {
       leaveAutomaticProfile()
     }
+  }
+
+  private func applyRule(_ rule: AppProfileRule, profile: ListeningProfile) {
+    if controller.selectedProfile == profile {
+      if automaticProfile != nil { automaticRuleBundleID = rule.bundleID }
+      return
+    }
+    if automaticProfile == nil { profileBeforeAutomation = controller.selectedProfile }
+    automaticProfile = profile
+    automaticRuleBundleID = rule.bundleID
+    controller.applyProfile(profile, reason: "\(profile.title) on for \(rule.appName).")
   }
 
   /// Restores what the user had, unless they changed settings since.
   private func leaveAutomaticProfile() {
     guard let applied = automaticProfile else { return }
     automaticProfile = nil
+    automaticRuleBundleID = nil
     let previous = profileBeforeAutomation
     profileBeforeAutomation = nil
     guard controller.selectedProfile == applied else { return }
@@ -207,16 +275,23 @@ final class Automation: ObservableObject {
     }
   }
 
-  private func runPendingURLCommand() {
-    guard let pending = pendingURLCommand else { return }
+  @discardableResult
+  private func runPendingURLCommand() -> Bool {
+    guard let pending = pendingURLCommand else { return false }
     pendingURLCommand = nil
-    if Date().timeIntervalSince(pending.at) < 60 { run(pending.command) }
+    guard Date().timeIntervalSince(pending.at) < 60 else { return false }
+    run(pending.command)
+    return true
   }
 
   private func run(_ command: URLCommand) {
     guard controller.isReady else { return }
     // A manual or scripted change takes over from automation.
+    if let activeRule = automaticRuleBundleID {
+      overriddenBundleID = activeRule
+    }
     automaticProfile = nil
+    automaticRuleBundleID = nil
     profileBeforeAutomation = nil
     switch command {
     case .mode(let mode): controller.setMode(mode)
@@ -249,13 +324,20 @@ final class HotKeyCenter {
     case profile(ListeningProfile)
   }
 
+  struct Binding: Identifiable, Equatable {
+    let key: Key
+    let keyCode: Int
+    let label: String
+    var id: String { label }
+  }
+
   /// ⌃⌥⌘ plus N, or 1–4 for the profiles in display order.
-  static let bindings: [(key: Key, keyCode: Int, label: String)] = [
-    (.nextMode, kVK_ANSI_N, "⌃⌥⌘N"),
-    (.profile(.focus), kVK_ANSI_1, "⌃⌥⌘1"),
-    (.profile(.commute), kVK_ANSI_2, "⌃⌥⌘2"),
-    (.profile(.aware), kVK_ANSI_3, "⌃⌥⌘3"),
-    (.profile(.podcast), kVK_ANSI_4, "⌃⌥⌘4"),
+  static let bindings: [Binding] = [
+    Binding(key: .nextMode, keyCode: kVK_ANSI_N, label: "⌃⌥⌘N"),
+    Binding(key: .profile(.focus), keyCode: kVK_ANSI_1, label: "⌃⌥⌘1"),
+    Binding(key: .profile(.commute), keyCode: kVK_ANSI_2, label: "⌃⌥⌘2"),
+    Binding(key: .profile(.aware), keyCode: kVK_ANSI_3, label: "⌃⌥⌘3"),
+    Binding(key: .profile(.podcast), keyCode: kVK_ANSI_4, label: "⌃⌥⌘4"),
   ]
   private static let signature: OSType = 0x53_46_4D_48  // "SFMH"
   private static weak var current: HotKeyCenter?
@@ -269,7 +351,7 @@ final class HotKeyCenter {
     guard enabled else { return }
     Self.current = self
     var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+    let installStatus = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
       var id = EventHotKeyID()
       let status = GetEventParameter(
         event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
@@ -282,6 +364,10 @@ final class HotKeyCenter {
       }
       return noErr
     }, 1, &spec, nil, &handler)
+    guard installStatus == noErr else {
+      handler = nil
+      return
+    }
 
     let modifiers = UInt32(controlKey | optionKey | cmdKey)
     for (index, binding) in Self.bindings.enumerated() {
@@ -300,5 +386,6 @@ final class HotKeyCenter {
     refs.removeAll()
     if let handler { RemoveEventHandler(handler) }
     handler = nil
+    if Self.current === self { Self.current = nil }
   }
 }

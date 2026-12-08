@@ -15,7 +15,8 @@ func XCTAssertNil<T>(_ value: @autoclosure () -> T?, file: StaticString = #fileP
   XCTAssertTrue(value() == nil, file: file, line: line)
 }
 func XCTAssertEqual<T: Equatable>(_ lhs: @autoclosure () -> T, _ rhs: @autoclosure () -> T, file: StaticString = #filePath, line: UInt = #line) {
-  XCTAssertTrue(lhs() == rhs(), file: file, line: line)
+  let a = lhs(), b = rhs()
+  if a != b { failures += 1; print("FAIL \(file):\(line): \(a) != \(b)") }
 }
 func XCTAssertLessThanOrEqual<T: Comparable>(_ lhs: T, _ rhs: T, file: StaticString = #filePath, line: UInt = #line) {
   XCTAssertTrue(lhs <= rhs, file: file, line: line)
@@ -52,6 +53,7 @@ struct TestRunner {
       ("headphone alerts", suite.testAlertsNeedAnAnswerUnlessExpected),
       ("device state follows reports", suite.testDeviceStateFollowsHeadphoneReports),
       ("URL commands", suite.testURLCommands),
+      ("host address and rule guard", suite.testHostAddressNormalizationAndEmptyRuleGuard),
       ("app rule preferences", suite.testAppRulesIgnoreCorruptPreferences),
     ]
     for (name, test) in tests {
