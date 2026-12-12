@@ -139,6 +139,12 @@ and [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge).
 
 sony_for_mac is an independent project, not affiliated with or endorsed by Sony.
 
+3D headphone model:
+["Sony Wh-1000xm5"](https://sketchfab.com/3d-models/sony-wh-1000xm5-5d8aea0a780b49fa89c9c205912414e3)
+by [Zalanekee](https://sketchfab.com/Zalanekee), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (converted to SceneKit
+`Resources/sony-xm5.scn` with custom PBR finishes).
+
 ## Privacy and diagnostics
 
 Raw Bluetooth payloads are never logged. Optional private diagnostics use

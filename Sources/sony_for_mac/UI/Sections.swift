@@ -47,9 +47,20 @@ struct StatusHeader: View {
       Spacer(minLength: compact ? 154 : 320)
     }
     .frame(minHeight: compact ? 124 : controller.isReady ? 178 : 236)
-    .background(alignment: .trailing) {
-      HeadphoneArtwork()
-        .frame(width: compact ? 154 : 340)
+    .background {
+      HeadphoneBackdrop(
+        ancMode: controller.anc.mode,
+        isConnected: controller.isReady,
+        compact: compact
+      )
+    }
+    .overlay(alignment: .trailing) {
+      HeadphoneArtwork(
+        ancMode: controller.anc.mode,
+        isConnected: controller.isReady,
+        compact: compact
+      )
+      .frame(width: compact ? 156 : 320)
     }
     .background(Color(red: 0.145, green: 0.137, blue: 0.137))
     .clipped()
