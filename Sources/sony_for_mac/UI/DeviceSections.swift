@@ -48,7 +48,7 @@ struct DeviceNotice: View {
     if let text {
       Label(text, systemImage: "info.circle")
         .font(.caption)
-        .foregroundStyle(XMTheme.accentBright)
+        .foregroundStyle(XMTheme.accent)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
@@ -124,7 +124,7 @@ struct ControlsSection: View {
                 }
               }
             } label: {
-              SoftMenuLabel(text: mode.shortLabel)
+              Text(mode.shortLabel)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -244,7 +244,7 @@ struct DevicesSection: View {
         if hasMultipointGroup || controller.pairedDevices != nil { InsetDivider() }
         HStack(spacing: 10) {
           Image(systemName: pairing ? "dot.radiowaves.left.and.right" : "plus.circle")
-            .foregroundStyle(pairing ? XMTheme.success : XMTheme.accentBright)
+            .foregroundStyle(pairing ? XMTheme.success : XMTheme.accent)
             .accessibilityHidden(true)
           VStack(alignment: .leading, spacing: 2) {
             Text(pairing ? "Ready to pair" : "Pair a new device")
@@ -287,9 +287,9 @@ private struct PairedDeviceRow: View {
     HStack(spacing: 10) {
       Image(systemName: isThisMac ? "laptopcomputer" : (device.isConnected ? "iphone.gen3.radiowaves.left.and.right" : "iphone.gen3"))
         .font(.system(.callout, weight: .medium))
-        .foregroundStyle(device.isConnected ? XMTheme.accentBright : XMTheme.tertiaryText)
+        .foregroundStyle(device.isConnected ? XMTheme.accent : XMTheme.tertiaryText)
         .frame(width: 28, height: 28)
-        .background(device.isConnected ? XMTheme.accent.opacity(0.12) : Color.white.opacity(0.035), in: .rect(cornerRadius: 8))
+        .background(device.isConnected ? XMTheme.accent.opacity(0.12) : XMTheme.inset, in: .rect(cornerRadius: 8))
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 6) {
@@ -297,7 +297,7 @@ private struct PairedDeviceRow: View {
           if isThisMac {
             Text("THIS MAC")
               .font(.system(size: 9, weight: .bold)).tracking(0.8)
-              .foregroundStyle(XMTheme.accentBright)
+              .foregroundStyle(XMTheme.accent)
               .padding(.horizontal, 5).padding(.vertical, 2)
               .background(XMTheme.accent.opacity(0.14), in: Capsule())
           }
@@ -448,14 +448,19 @@ struct AutomationSection: View {
 
       InsetDivider()
 
-      VStack(alignment: .leading, spacing: 4) {
+      DisclosureGroup {
+        VStack(alignment: .leading, spacing: 6) {
+          ForEach(["profile/focus", "profile/off", "mode/nc", "mode/transparency", "mode/off", "mode/next"], id: \.self) { path in
+            Text("sonyformac://\(path)")
+              .font(.caption.monospaced())
+              .textSelection(.enabled)
+          }
+        }
+        .foregroundStyle(XMTheme.secondaryText)
+        .padding(.top, 6)
+      } label: {
         Label("Shortcuts and scripts", systemImage: "link")
           .font(.callout.weight(.medium))
-        Text("Open sonyformac://profile/focus, sonyformac://profile/off, sonyformac://mode/nc, sonyformac://mode/transparency, sonyformac://mode/off or sonyformac://mode/next.")
-          .font(.caption2.monospaced())
-          .foregroundStyle(XMTheme.secondaryText)
-          .textSelection(.enabled)
-          .fixedSize(horizontal: false, vertical: true)
       }
     }
   }
@@ -493,7 +498,7 @@ private struct AppRuleRow: View {
           }
         }
       } label: {
-        SoftMenuLabel(text: rule.listeningProfile?.title ?? "—")
+        Text(rule.listeningProfile?.title ?? "—")
       }
       .menuStyle(.borderlessButton)
       .fixedSize()

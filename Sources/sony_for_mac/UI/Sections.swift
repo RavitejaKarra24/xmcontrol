@@ -1,147 +1,132 @@
 import SwiftUI
 
-// MARK: - Device hero
-
 struct StatusHeader: View {
   @EnvironmentObject private var controller: HeadphoneController
   var compact = false
 
-  var body: some View {
+  private var model: String {
+    if case .connected(let name) = controller.conn {
+      return controller.model.isEmpty ? name : controller.model
+    }
+    return "WH-1000XM5"
+  }
+
+  private var status: String {
     switch controller.conn {
-    case .connected(let name):
-      connectedHeader(name: name)
-    case .connecting:
-      transientHeader(
-        symbol: "antenna.radiowaves.left.and.right",
-        title: "Connecting",
-        detail: "Opening Sony control channel…",
-        color: XMTheme.accentBright,
-        showsProgress: true
-      )
-    case .waitingForHeadphones:
-      transientHeader(
-        symbol: "headphones.slash",
-        title: "Headphones unavailable",
-        detail: "Connect your XM5 in Bluetooth settings.",
-        color: XMTheme.warning
-      )
-    case .failed(let reason):
-      transientHeader(
-        symbol: "exclamationmark.triangle.fill",
-        title: "Connection interrupted",
-        detail: "\(reason). Retrying automatically.",
-        color: XMTheme.warning
-      )
-    case .idle:
-      transientHeader(
-        symbol: "power",
-        title: "sony_for_mac",
-        detail: "Ready when your headphones are.",
-        color: XMTheme.secondaryText
-      )
+    case .connected: controller.isReady ? "Connected" : "Syncing settings"
+    case .connecting: "Connecting"
+    case .failed: "Retrying"
+    case .waitingForHeadphones, .idle: "Not connected"
     }
   }
 
-  private func connectedHeader(name: String) -> some View {
-    HStack(spacing: 13) {
-      Image(systemName: "headphones")
-        .font(.system(size: compact ? 18 : 24, weight: .medium))
-        .foregroundStyle(.white)
-        .frame(width: compact ? 38 : 52, height: compact ? 38 : 52)
-        .background(
-          LinearGradient(
-            colors: [XMTheme.accent.opacity(0.92), XMTheme.accentBright.opacity(0.62)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-          ),
-          in: .rect(cornerRadius: compact ? 11 : 15)
-        )
-        .overlay {
-          RoundedRectangle(cornerRadius: compact ? 11 : 15)
-            .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
-        }
-        .shadow(color: XMTheme.accent.opacity(0.28), radius: 14, y: 6)
-        .accessibilityHidden(true)
-
-      VStack(alignment: .leading, spacing: 5) {
-        Text(controller.model.isEmpty ? name : controller.model)
-          .font(compact ? .headline : .title3.weight(.semibold))
-          .lineLimit(1)
+  var body: some View {
+    HStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: compact ? 7 : 12) {
         HStack(spacing: 7) {
-          StatusPill(color: controller.isReady ? XMTheme.success : XMTheme.warning, text: controller.isReady ? "Connected" : "Syncing")
-          if controller.codec != .unsettled {
-            MetricChip(symbol: "waveform", text: controller.codec.label)
-          }
+          Circle()
+            .fill(controller.isReady ? XMTheme.success : XMTheme.warning)
+            .frame(width: 7, height: 7)
+          Text(status)
+            .font((compact ? Font.caption : .callout).weight(.medium))
+        }
+        Text(model)
+          .font(compact ? .title.bold() : .system(size: 34, weight: .bold))
+          .lineLimit(1)
+          .minimumScaleFactor(0.75)
+          .accessibilityAddTraits(.isHeader)
+        if controller.isReady {
+          metrics
+        } else if !compact {
+          ConnectionGuide()
         }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.leading, compact ? 18 : 30)
+      .padding(.vertical, compact ? 16 : 26)
+      Spacer(minLength: compact ? 154 : 320)
+    }
+    .frame(minHeight: compact ? 124 : controller.isReady ? 178 : 236)
+    .background(alignment: .trailing) {
+      HeadphoneArtwork()
+        .frame(width: compact ? 154 : 340)
+    }
+    .background(Color(red: 0.145, green: 0.137, blue: 0.137))
+    .clipped()
+    .environment(\.colorScheme, .dark)
+  }
 
-      Spacer(minLength: 8)
-
-      if let battery = controller.battery {
-        VStack(alignment: .trailing, spacing: 4) {
-          HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text("\(battery.percent)")
-              .font((compact ? Font.title3 : Font.title2).weight(.semibold).monospacedDigit())
-            Text("%")
-              .font(.caption.weight(.semibold))
-              .foregroundStyle(XMTheme.secondaryText)
-            if battery.charging == .charging {
-              Image(systemName: "bolt.fill")
-                .font(.caption2)
-                .foregroundStyle(XMTheme.success)
-            }
-          }
-          Text(controller.firmware.isEmpty ? "Battery" : "Firmware \(controller.firmware)")
-            .font(.caption2)
-            .foregroundStyle(XMTheme.secondaryText)
+  private var metrics: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: compact ? 10 : 18) {
+        if let battery = controller.battery {
+          let symbol = battery.charging == .charging
+            ? "battery.100.bolt" : "battery.\(Int((Double(battery.percent) / 25).rounded()) * 25)"
+          Label("\(battery.percent)%", systemImage: symbol)
+            .foregroundStyle(battery.percent <= 20 && battery.charging != .charging ? XMTheme.warning : XMTheme.success)
+            .accessibilityLabel("Battery \(battery.percent) percent\(battery.charging == .charging ? ", charging" : "")")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(batteryAccessibilityLabel(battery))
+        if controller.codec != .unsettled {
+          Label(controller.codec.label, systemImage: "waveform")
+        }
+        if compact, let level = controller.soundPressure.decibels {
+          Label("\(level) dB", systemImage: "ear")
+            .help("Sound pressure reported by your headphones")
+        }
+      }
+      .font((compact ? Font.caption : .body).weight(.semibold).monospacedDigit())
+      .fixedSize()
+      if !controller.firmware.isEmpty {
+        Text("Firmware \(controller.firmware)")
+          .font(compact ? .caption : .callout)
+          .foregroundStyle(XMTheme.secondaryText)
       }
     }
-    .padding(compact ? 10 : 14)
-    .xmCardSurface()
   }
+}
 
-  private func batteryAccessibilityLabel(_ battery: BatteryInfo) -> String {
-    var parts = ["Battery \(battery.percent) percent"]
-    if battery.charging == .charging { parts.append("charging") }
-    if !controller.firmware.isEmpty { parts.append("firmware \(controller.firmware)") }
-    return parts.joined(separator: ", ")
-  }
+struct ConnectionGuide: View {
+  @EnvironmentObject private var controller: HeadphoneController
+  @State private var hovered = false
 
-  private func transientHeader(
-    symbol: String,
-    title: String,
-    detail: String,
-    color: Color,
-    showsProgress: Bool = false
-  ) -> some View {
-    HStack(spacing: 12) {
-      Image(systemName: symbol)
-        .font(.system(.title3, weight: .medium))
-        .foregroundStyle(color)
-        .frame(width: 44, height: 44)
-        .background(color.opacity(0.1), in: .rect(cornerRadius: 13))
-        .accessibilityHidden(true)
-
-      VStack(alignment: .leading, spacing: 3) {
-        Text(title).font(.headline)
-        Text(detail)
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if controller.conn.isUp || controller.conn == .connecting {
+        HStack {
+          ProgressView().controlSize(.small)
+          Text(controller.conn.isUp ? "Reading your headphone settings…" : "Opening the control channel…")
+        }
+      } else {
+        if case .failed(let reason) = controller.conn {
+          Text("\(reason). Retrying automatically.")
+            .foregroundStyle(XMTheme.warning)
+        }
+        Text("Turn on your headphones and connect them to this Mac as an audio device.")
+          .fixedSize(horizontal: false, vertical: true)
+        Button {
+          if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
+            NSWorkspace.shared.open(url)
+          }
+        } label: {
+          HStack(spacing: 8) {
+            Text("Open Bluetooth Settings")
+            Image(systemName: "arrow.up.right")
+          }
+          .font(.callout.weight(.semibold))
+          .padding(.horizontal, 14)
+          .padding(.vertical, 9)
+          .foregroundStyle(XMTheme.onAccent)
+          .background(XMTheme.accent, in: .rect(cornerRadius: 10))
+          .brightness(hovered ? 0.06 : 0)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        Text("If prompted, allow Bluetooth access in Privacy & Security.")
           .font(.caption)
           .foregroundStyle(XMTheme.secondaryText)
-          .lineLimit(2)
-      }
-
-      Spacer(minLength: 8)
-      if showsProgress {
-        ProgressView()
-          .controlSize(.small)
-          .tint(color)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
-    .padding(14)
-    .xmCardSurface()
   }
 }
 
@@ -175,7 +160,7 @@ struct AmbientSection: View {
             transparencySlider.controlSize(.small)
             Text("\(controller.anc.ambientLevel)")
               .font(.caption.weight(.semibold).monospacedDigit())
-              .foregroundStyle(XMTheme.accentBright)
+              .foregroundStyle(XMTheme.accent)
               .frame(width: 18, alignment: .trailing)
             Toggle(isOn: voiceFocus) {
               Label("Voice", systemImage: "person.wave.2.fill")
@@ -197,7 +182,7 @@ struct AmbientSection: View {
               Spacer()
               Text("\(controller.anc.ambientLevel)")
                 .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(XMTheme.accentBright)
+                .foregroundStyle(XMTheme.accent)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(XMTheme.accent.opacity(0.12), in: Capsule())
@@ -252,25 +237,28 @@ private struct ListeningModeButton: View {
 
   var body: some View {
     Button(action: action) {
-      let layout = compact ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
-      layout {
+      VStack(spacing: 6) {
         Image(systemName: mode.symbol)
           .font(.system(compact ? .callout : .body, weight: .semibold))
-        Text(mode.shortTitle)
-          .font(.caption2.weight(.semibold))
+        Text(compact ? mode.shortTitle : mode.title)
+          .font((compact ? Font.caption : .callout).weight(.semibold))
           .lineLimit(1)
           .minimumScaleFactor(0.8)
       }
-      .foregroundStyle(selected ? Color.white : XMTheme.secondaryText)
-      .frame(maxWidth: .infinity, minHeight: compact ? 34 : 52)
-      .background(background, in: .rect(cornerRadius: 11))
-      .overlay {
-        RoundedRectangle(cornerRadius: 11)
-          .strokeBorder(
-            selected ? XMTheme.accentBright.opacity(0.5) : XMTheme.hairline, lineWidth: 0.75)
+      .foregroundStyle(selected ? XMTheme.onAccent : Color.primary)
+      .frame(maxWidth: .infinity, minHeight: compact ? 48 : 70)
+      .background(
+        selected ? XMTheme.accent : hovered ? XMTheme.surfaceHover : XMTheme.inset,
+        in: .rect(cornerRadius: 10))
+      .overlay(alignment: .topTrailing) {
+        if selected {
+          Image(systemName: "checkmark")
+            .font(.caption2.bold())
+            .foregroundStyle(XMTheme.onAccent)
+            .padding(6)
+        }
       }
-      .shadow(color: selected ? XMTheme.selectedGlow : .clear, radius: 8)
-      .scaleEffect(selected ? 1 : (hovered ? 0.985 : 0.97))
+      .contentShape(.rect(cornerRadius: 10))
     }
     .buttonStyle(.plain)
     .onHover { hovered = $0 }
@@ -278,13 +266,6 @@ private struct ListeningModeButton: View {
     .accessibilityAddTraits(selected ? .isSelected : [])
     .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: selected)
     .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-  }
-
-  private var background: some ShapeStyle {
-    if selected {
-      return AnyShapeStyle(XMTheme.selectedFill)
-    }
-    return AnyShapeStyle(hovered ? XMTheme.surfaceHover : Color.white.opacity(0.035))
   }
 }
 
@@ -332,6 +313,8 @@ struct EQSection: View {
           }
         }
         .frame(maxWidth: .infinity)
+        .help(currentPreset?.isCustomizable == true
+          ? "Custom curve · ±10 steps" : "Move any band to create a custom curve")
 
         HStack {
           Button("Reset to flat") { controller.resetEqualizer() }
@@ -341,13 +324,8 @@ struct EQSection: View {
           }
           Button("Save curve") { controller.saveEqualizer() }
         }
-        .font(.caption)
-        .buttonStyle(.borderless)
-
-        Text(currentPreset?.isCustomizable == true ? "Custom curve · ±10 steps" : "Move any band to create a custom curve")
-          .font(.caption2)
-          .foregroundStyle(XMTheme.tertiaryText)
-          .frame(maxWidth: .infinity, alignment: .center)
+        .controlSize(.small)
+        .buttonStyle(.bordered)
       }
     )
   }
@@ -366,7 +344,7 @@ struct EQSection: View {
         }
       }
     } label: {
-      SoftMenuLabel(text: currentPreset?.label ?? "Preset")
+      Text(currentPreset?.label ?? "Preset")
     }
     .menuStyle(.borderlessButton)
     .fixedSize()
@@ -397,51 +375,43 @@ private struct EQBandControl: View {
   var body: some View {
     VStack(spacing: 7) {
       Text(dbLabel)
-        .font(.caption2.weight(.semibold).monospacedDigit())
-        .foregroundStyle(wireValue == 10 ? XMTheme.tertiaryText : XMTheme.accentBright)
+        .font(.callout.weight(.semibold).monospacedDigit())
+        .foregroundStyle(wireValue == 10 ? XMTheme.tertiaryText : XMTheme.accent)
 
       GeometryReader { proxy in
         let height = proxy.size.height
         let width = proxy.size.width
         let normalized = CGFloat(wireValue) / 20
-        let knobY = min(height - 6, max(6, height * (1 - normalized)))
+        let knobY = 7 + (height - 14) * (1 - normalized)
 
         ZStack(alignment: .topLeading) {
           Capsule()
-            .fill(Color.white.opacity(hovered ? 0.09 : 0.055))
+            .fill(hovered ? XMTheme.hairlineStrong : XMTheme.hairline)
             .frame(width: 5, height: height)
             .position(x: width / 2, y: height / 2)
 
-          Capsule()
-            .fill(
-              LinearGradient(
-                colors: [XMTheme.accent, XMTheme.accentBright],
-                startPoint: .bottom,
-                endPoint: .top
-              )
-            )
-            .frame(width: 5, height: max(2, height * normalized))
-            .position(x: width / 2, y: height - (height * normalized / 2))
-            .shadow(color: XMTheme.accent.opacity(0.32), radius: 5)
-
           Rectangle()
-            .fill(Color.white.opacity(0.13))
-            .frame(width: 17, height: 1)
+            .fill(XMTheme.hairlineStrong)
+            .frame(width: 20, height: 1)
             .position(x: width / 2, y: height / 2)
 
+          Capsule()
+            .fill(XMTheme.accent)
+            .frame(width: 5, height: abs(knobY - height / 2))
+            .position(x: width / 2, y: (height / 2 + knobY) / 2)
+
           Circle()
-            .fill(hovered ? Color.white : Color.white.opacity(0.92))
-            .frame(width: hovered ? 14 : 12, height: hovered ? 14 : 12)
-            .overlay { Circle().strokeBorder(Color.black.opacity(0.2), lineWidth: 0.5) }
-            .shadow(color: .black.opacity(0.45), radius: 4, y: 2)
+            .fill(wireValue == 10 && !hovered ? Color.primary : XMTheme.accent)
+            .frame(width: hovered ? 16 : 14, height: hovered ? 16 : 14)
+            .overlay { Circle().strokeBorder(XMTheme.surface, lineWidth: 1.5) }
             .position(x: width / 2, y: knobY)
         }
         .contentShape(Rectangle())
         .gesture(
           DragGesture(minimumDistance: 0)
             .onChanged { value in
-              guard height > 0 else { return }
-              let normalizedValue = 1 - min(1, max(0, value.location.y / height))
+              guard height > 14 else { return }
+              let normalizedValue = 1 - min(1, max(0, (value.location.y - 7) / (height - 14)))
               controller.setBand(
                 index: band.rawValue,
                 wireValue: Int((normalizedValue * 20).rounded())
@@ -449,10 +419,10 @@ private struct EQBandControl: View {
             }
         )
       }
-      .frame(height: 92)
+      .frame(height: 100)
 
       Text(band.shortLabel)
-        .font(.caption2.weight(.medium))
+        .font(.caption.weight(.medium))
         .foregroundStyle(XMTheme.secondaryText)
     }
     .frame(maxWidth: .infinity)
@@ -536,7 +506,7 @@ struct AudioSection: View {
                 }
               }
             } label: {
-              SoftMenuLabel(text: controller.stcSensitivity.label)
+              Text(controller.stcSensitivity.label)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -559,7 +529,7 @@ struct AudioSection: View {
                 }
               }
             } label: {
-              SoftMenuLabel(text: controller.stcTimeout.label)
+              Text(controller.stcTimeout.label)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -579,7 +549,7 @@ struct ConnectionSection: View {
   @EnvironmentObject private var controller: HeadphoneController
 
   var body: some View {
-    ControlCard("Connection", symbol: "antenna.radiowaves.left.and.right") {
+    ControlCard("Bluetooth priority", symbol: "antenna.radiowaves.left.and.right") {
       HStack(spacing: 8) {
         ConnectionPriorityButton(
           title: "Sound quality",
@@ -612,19 +582,19 @@ private struct ConnectionPriorityButton: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 8) {
-        Image(systemName: symbol)
-          .font(.system(.caption, weight: .semibold))
-          .foregroundStyle(selected ? XMTheme.accentBright : XMTheme.secondaryText)
+        Image(systemName: selected ? "checkmark.circle.fill" : symbol)
+          .font(.system(.body, weight: .semibold))
+          .foregroundStyle(selected ? XMTheme.accent : XMTheme.secondaryText)
         VStack(alignment: .leading, spacing: 1) {
-          Text(title).font(.caption.weight(.semibold))
-          Text(subtitle).font(.caption2).foregroundStyle(XMTheme.secondaryText)
+          Text(title).font(.callout.weight(.semibold))
+          Text(subtitle).font(.caption).foregroundStyle(XMTheme.secondaryText)
         }
         Spacer(minLength: 0)
       }
       .padding(9)
       .frame(maxWidth: .infinity)
       .background(
-        selected ? XMTheme.accent.opacity(0.11) : Color.white.opacity(hovered ? 0.06 : 0.03),
+        selected ? XMTheme.accent.opacity(0.11) : (hovered ? XMTheme.surfaceHover : XMTheme.inset),
         in: .rect(cornerRadius: 10)
       )
       .overlay {
@@ -640,30 +610,30 @@ private struct ConnectionPriorityButton: View {
 
 // MARK: - Playback
 
-struct PlaybackSection: View {
+struct PlaybackControls: View {
   @EnvironmentObject private var controller: HeadphoneController
+  var compact = false
 
   var body: some View {
-    ControlCard("Playback", symbol: "play.fill") {
-      HStack(spacing: 8) {
-        Spacer(minLength: 0)
-        IconActionButton(symbol: "backward.end.fill", label: "Previous track") {
+    let layout = compact ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 14))
+    layout {
+      HStack(spacing: compact ? 5 : 12) {
+        IconActionButton(symbol: "backward.end.fill", label: "Previous track", size: compact ? 30 : 36) {
           controller.playback(.trackDown)
         }
-        IconActionButton(symbol: "play.fill", label: "Play") {
+        IconActionButton(symbol: "play.fill", label: "Play", prominent: true, size: compact ? 30 : 40) {
           controller.playback(.play)
         }
-        IconActionButton(symbol: "pause.fill", label: "Pause") {
+        IconActionButton(symbol: "pause.fill", label: "Pause", size: compact ? 30 : 40) {
           controller.playback(.pause)
         }
-        IconActionButton(symbol: "forward.end.fill", label: "Next track") {
+        IconActionButton(symbol: "forward.end.fill", label: "Next track", size: compact ? 30 : 36) {
           controller.playback(.trackUp)
         }
-        Spacer(minLength: 0)
       }
 
-      HStack(spacing: 10) {
-        Image(systemName: "speaker.fill")
+      HStack(spacing: 8) {
+        Image(systemName: "speaker.wave.2.fill")
           .font(.caption)
           .foregroundStyle(XMTheme.secondaryText)
           .accessibilityHidden(true)
@@ -675,13 +645,13 @@ struct PlaybackSection: View {
           in: 0...30,
           step: 1
         )
+        .controlSize(compact ? .small : .regular)
         .tint(XMTheme.accent)
         .accessibilityLabel("Headphone volume")
         .accessibilityValue("\(controller.volume) of 30")
         Text("\(controller.volume)")
-          .font(.caption.weight(.semibold).monospacedDigit())
-          .foregroundStyle(XMTheme.secondaryText)
-          .frame(width: 22, alignment: .trailing)
+          .font(.callout.weight(.semibold).monospacedDigit())
+          .frame(width: 20, alignment: .trailing)
       }
     }
   }
@@ -695,7 +665,7 @@ struct PowerSection: View {
   @State private var confirmingPowerOff = false
 
   var body: some View {
-    ControlCard("Device", symbol: "gearshape.fill") {
+    ControlCard("Power", symbol: "power") {
       MenuValueRow("Auto power-off") {
         Menu {
           ForEach(AutoPowerOffSetting.allCases) { setting in
@@ -710,7 +680,7 @@ struct PowerSection: View {
             }
           }
         } label: {
-          SoftMenuLabel(text: controller.autoPowerOff.label)
+          Text(controller.autoPowerOff.label)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -747,51 +717,39 @@ struct PowerSection: View {
 
 struct ConnectionFooter: View {
   @EnvironmentObject private var controller: HeadphoneController
+  var openDashboard: (() -> Void)?
 
   var body: some View {
-    HStack(spacing: 8) {
-      StatusPill(
-        color: controller.conn.isUp ? XMTheme.success : XMTheme.warning,
-        text: statusText
-      )
-
-      Spacer(minLength: 8)
-
-      Button {
-        controller.reconnect()
-      } label: {
-        Label("Reconnect", systemImage: "arrow.clockwise")
-          .font(.caption.weight(.medium))
+    HStack(spacing: 14) {
+      if let openDashboard {
+        Button(action: openDashboard) {
+          Label("All controls", systemImage: "arrow.up.right.square")
+            .fontWeight(.semibold)
+            .foregroundStyle(XMTheme.accent)
+        }
+        .help("Open the full headphone dashboard")
+      } else {
+        Label("Direct Bluetooth · No account, cloud or analytics", systemImage: "lock.shield")
+          .font(.caption)
       }
-      .buttonStyle(.plain)
-      .foregroundStyle(XMTheme.secondaryText)
+      Spacer(minLength: 8)
+      Button { controller.reconnect() } label: {
+        Label("Reconnect", systemImage: "arrow.clockwise")
+      }
       .help("Reconnect headphones")
       .disabled(controller.conn == .connecting)
-
-      Rectangle()
-        .fill(XMTheme.hairline)
-        .frame(width: 1, height: 14)
-
-      Button {
-        NSApp.terminate(nil)
-      } label: {
-        Label("Quit", systemImage: "xmark")
-          .font(.caption.weight(.medium))
+      Rectangle().fill(XMTheme.hairlineStrong).frame(width: 1, height: 12)
+      Button { NSApp.terminate(nil) } label: {
+        Label("Quit", systemImage: "power")
       }
-      .buttonStyle(.plain)
-      .foregroundStyle(XMTheme.secondaryText)
       .keyboardShortcut("q", modifiers: .command)
     }
-    .padding(.horizontal, 2)
-  }
-
-  private var statusText: String {
-    switch controller.conn {
-    case .connected: return controller.isReady ? "Live" : "Syncing"
-    case .waitingForHeadphones: return "Offline"
-    case .connecting: return "Connecting"
-    case .failed: return "Retrying"
-    case .idle: return "Idle"
-    }
+    .buttonStyle(.borderless)
+    .font(.callout.weight(.medium))
+    .foregroundStyle(XMTheme.secondaryText)
+    .padding(.horizontal, openDashboard == nil ? 22 : 16)
+    .padding(.vertical, 13)
+    .background(XMTheme.surface)
+    .overlay(alignment: .top) { InsetDivider() }
   }
 }

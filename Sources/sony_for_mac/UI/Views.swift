@@ -1,99 +1,33 @@
 import SwiftUI
 
-/// A focused menu bar surface that fits without scrolling; the dashboard holds
-/// the detailed controls.
 struct PanelView: View {
   @EnvironmentObject private var controller: HeadphoneController
-  /// Opens the full dashboard window.
   var openDashboard: () -> Void = {}
 
   var body: some View {
     VStack(spacing: 0) {
+      StatusHeader(compact: true)
       VStack(alignment: .leading, spacing: 10) {
-        HStack(spacing: 8) {
-          Label("SONY_FOR_MAC", systemImage: "headphones")
-            .font(.caption.weight(.bold)).tracking(2)
-            .foregroundStyle(XMTheme.secondaryText)
-          Spacer()
-          if let decibels = controller.soundPressure.decibels {
-            MetricChip(symbol: "ear", text: "\(decibels) dB", tint: XMTheme.accentBright)
-              .help("Sound pressure reported by your headphones")
-          }
-          Button(action: openDashboard) {
-            Label("All controls", systemImage: "arrow.up.right.square")
-              .font(.caption.weight(.medium))
-          }
-          .buttonStyle(.borderless)
-          .help("Open the full headphone dashboard")
-        }
-        StatusHeader(compact: true)
         HeadphoneAlertBanner()
         if controller.isReady {
           AmbientSection(compact: true)
           ProfileSection(compact: true)
           CompactDevicesBar()
-          CompactPlaybackBar()
+          PlaybackControls(compact: true)
+            .padding(12)
+            .xmCardSurface()
         } else {
           ConnectionGuide()
+            .padding(6)
         }
       }
-      .padding(14)
-      ConnectionFooter()
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(XMTheme.canvasRaised)
+      .padding(12)
+      ConnectionFooter(openDashboard: openDashboard)
     }
-    .frame(width: 360)
+    .frame(width: 382)
     .fixedSize(horizontal: false, vertical: true)
-    .background(DarkCanvas())
-    .preferredColorScheme(.dark)
-    .tint(XMTheme.accent)
+    .background(XMTheme.canvas)
     .onAppear { controller.ensureStarted() }
-  }
-}
-
-/// Transport and volume on a single line for the menu bar panel.
-struct CompactPlaybackBar: View {
-  @EnvironmentObject private var controller: HeadphoneController
-
-  var body: some View {
-    HStack(spacing: 4) {
-      IconActionButton(symbol: "backward.end.fill", label: "Previous track", size: 30) {
-        controller.playback(.trackDown)
-      }
-      IconActionButton(symbol: "play.fill", label: "Play", size: 30) {
-        controller.playback(.play)
-      }
-      IconActionButton(symbol: "pause.fill", label: "Pause", size: 30) {
-        controller.playback(.pause)
-      }
-      IconActionButton(symbol: "forward.end.fill", label: "Next track", size: 30) {
-        controller.playback(.trackUp)
-      }
-      Image(systemName: "speaker.fill")
-        .font(.caption2)
-        .foregroundStyle(XMTheme.secondaryText)
-        .padding(.leading, 8)
-        .accessibilityHidden(true)
-      Slider(
-        value: Binding(
-          get: { Double(controller.volume) },
-          set: { controller.setVolume(Int($0.rounded())) }
-        ),
-        in: 0...30,
-        step: 1
-      )
-      .controlSize(.small)
-      .tint(XMTheme.accent)
-      .accessibilityLabel("Headphone volume")
-      .accessibilityValue("\(controller.volume) of 30")
-      Text("\(controller.volume)")
-        .font(.caption.weight(.semibold).monospacedDigit())
-        .foregroundStyle(XMTheme.secondaryText)
-        .frame(width: 20, alignment: .trailing)
-    }
-    .padding(10)
-    .xmCardSurface()
   }
 }
 
@@ -101,67 +35,43 @@ struct MainWindowView: View {
   @EnvironmentObject private var controller: HeadphoneController
 
   var body: some View {
-    ZStack {
-      DarkCanvas()
-      VStack(spacing: 0) {
-        ScrollView {
-          VStack(alignment: .leading, spacing: 24) {
-            HStack(alignment: .center) {
-              VStack(alignment: .leading, spacing: 7) {
-                Text("PERSONAL AUDIO")
-                  .font(.caption.weight(.bold)).tracking(3)
-                  .foregroundStyle(XMTheme.accentBright)
-                Text("Your listening space")
-                  .font(.system(size: 30, weight: .semibold, design: .rounded))
-                Text("Fine-tune your headphones. Settle into your day.")
-                  .font(.callout).foregroundStyle(XMTheme.secondaryText)
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 18) {
+          StatusHeader()
+            .clipShape(.rect(cornerRadius: 20))
+          HeadphoneAlertBanner()
+          ProfileSection()
+          if controller.isReady {
+            HStack(alignment: .top, spacing: 16) {
+              VStack(spacing: 16) {
+                AmbientSection()
+                EQSection()
+                AudioSection()
+                ControlsSection()
               }
-              Spacer()
-              Image(systemName: "waveform")
-                .font(.system(size: 42, weight: .ultraLight))
-                .foregroundStyle(XMTheme.accentBright.opacity(0.65))
-                .accessibilityHidden(true)
-            }
-            StatusHeader()
-            HeadphoneAlertBanner()
-            if !controller.isReady { ConnectionGuide(showPrivacyNote: false) }
-            ProfileSection()
-            if controller.isReady {
-              HStack(alignment: .top, spacing: 20) {
-                VStack(spacing: 20) {
-                  AmbientSection()
-                  EQSection()
-                  ControlsSection()
-                  PlaybackSection()
-                }
-                .frame(maxWidth: .infinity)
-                VStack(spacing: 20) {
-                  SoundPressureSection()
-                  AudioSection()
-                  DevicesSection()
-                  ConnectionSection()
-                  PowerSection()
-                }
-                .frame(maxWidth: .infinity)
+              .frame(maxWidth: .infinity)
+              VStack(spacing: 16) {
+                ControlCard("Playback", symbol: "music.note") { PlaybackControls() }
+                SoundPressureSection()
+                ConnectionSection()
+                DevicesSection()
+                PowerSection()
               }
+              .frame(maxWidth: .infinity)
             }
-            AutomationSection()
-            PrivacyNote()
           }
-          .padding(28)
-          .frame(maxWidth: 1120)
-          .frame(maxWidth: .infinity)
+          AutomationSection()
         }
-        ConnectionFooter()
-          .padding(.horizontal, 28)
-          .padding(.vertical, 14)
-          .background(XMTheme.canvasRaised)
+        .padding(22)
+        .frame(maxWidth: 1120)
+        .frame(maxWidth: .infinity)
       }
+      ConnectionFooter()
     }
-    .frame(minWidth: 820, idealWidth: 960, minHeight: 700, idealHeight: 900)
-    .preferredColorScheme(.dark)
-    .tint(XMTheme.accent)
-    .navigationTitle("sony_for_mac")
+    .background(XMTheme.canvas)
+    .frame(minWidth: 820, idealWidth: 960, minHeight: 600, idealHeight: 820)
+    .navigationTitle("Sony for Mac")
     .onAppear { controller.ensureStarted() }
   }
 }
@@ -171,33 +81,42 @@ struct ProfileSection: View {
   var compact = false
 
   var body: some View {
-    ControlCard("Made for your moment", symbol: "sparkles", compact: compact, trailing: {
+    VStack(alignment: .leading, spacing: 10) {
       if !compact {
-        Text("CLICK AGAIN TO TURN OFF")
-          .font(.caption2.weight(.semibold)).tracking(1.2)
-          .foregroundStyle(XMTheme.tertiaryText)
+        HStack {
+          Text("Listening profiles")
+            .font(.title3.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
+          Spacer()
+          Text(hint)
+            .font(.callout)
+            .foregroundStyle(XMTheme.secondaryText)
+        }
       }
-    }) {
-      HStack(spacing: compact ? 6 : 10) {
+      HStack(spacing: compact ? 7 : 12) {
         ForEach(ListeningProfile.allCases) { profile in
           ProfileTile(
             profile: profile,
             selected: controller.selectedProfile == profile,
             compact: compact,
+            available: controller.isReady,
             action: { controller.toggleProfile(profile) }
           )
-          .disabled(!controller.isReady)
         }
       }
-      if let notice = controller.notice {
+      if compact, let notice = controller.notice {
         Label(notice, systemImage: "info.circle")
-          .font(.caption).foregroundStyle(XMTheme.accentBright)
-          .lineLimit(2)
-      } else if !compact {
-        Text(controller.isReady ? "Profiles adjust listening mode, EQ and Speak-to-Chat. Volume stays yours." : "Connect your WH-1000XM5 to apply a listening profile.")
-          .font(.caption).foregroundStyle(XMTheme.secondaryText)
+          .font(.caption).foregroundStyle(XMTheme.accent)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
+  }
+
+  private var hint: String {
+    if !controller.isReady { return "Connect your headphones to apply a profile." }
+    if let notice = controller.notice { return notice }
+    if let active = controller.selectedProfile { return "Click \(active.title) again to restore your settings." }
+    return "Changes listening mode, EQ and Speak-to-Chat. Volume stays the same."
   }
 }
 
@@ -205,115 +124,112 @@ private struct ProfileTile: View {
   let profile: ListeningProfile
   let selected: Bool
   let compact: Bool
+  let available: Bool
   let action: () -> Void
 
   @State private var hovered = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  var body: some View {
-    Button(action: action) {
-      VStack(alignment: compact ? .center : .leading, spacing: compact ? 5 : 10) {
-        HStack {
-          Image(systemName: profile.symbol)
-            .font(.system(size: compact ? 15 : 19, weight: .medium))
-            .foregroundStyle(selected ? Color.white : XMTheme.accentBright)
-          if !compact {
-            Spacer()
-            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-              .font(.caption.weight(.semibold))
-              .foregroundStyle(selected ? Color.white : XMTheme.tertiaryText)
-          }
-        }
-        Text(profile.title)
-          .font((compact ? Font.caption : Font.callout).weight(.semibold))
-          .foregroundStyle(selected ? Color.white : Color.primary)
-          .lineLimit(1)
-        if !compact {
-          Text(profile.detail)
-            .font(.caption)
-            .foregroundStyle(selected ? Color.white.opacity(0.85) : XMTheme.secondaryText)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(minHeight: 32, alignment: .topLeading)
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-      .padding(.vertical, compact ? 8 : 14)
-      .padding(.horizontal, compact ? 4 : 14)
-      .background(background, in: .rect(cornerRadius: compact ? 11 : 14))
-      .overlay {
-        RoundedRectangle(cornerRadius: compact ? 11 : 14)
-          .strokeBorder(selected ? XMTheme.accentBright.opacity(0.5) : XMTheme.hairline, lineWidth: 0.75)
-      }
-      .shadow(color: selected ? XMTheme.selectedGlow : .clear, radius: 8)
-      .contentShape(.rect(cornerRadius: compact ? 11 : 14))
+  private var ink: Color {
+    switch profile {
+    case .focus: XMTheme.color(light: 0x604490, dark: 0xCCB2FF)
+    case .commute: XMTheme.color(light: 0x944012, dark: 0xFFB17B)
+    case .aware: XMTheme.color(light: 0x16634B, dark: 0x82DBB2)
+    case .podcast: XMTheme.color(light: 0x315D95, dark: 0x95C6FF)
     }
-    .buttonStyle(.plain)
-    .onHover { hovered = $0 }
-    .help(selected ? "\(profile.summary)\nClick to turn off and restore your previous settings" : profile.summary)
-    .accessibilityLabel(selected ? "Turn off \(profile.title)" : "Apply \(profile.title): \(profile.summary)")
-    .accessibilityAddTraits(selected ? .isSelected : [])
-    .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: selected)
   }
 
-  private var background: some ShapeStyle {
-    if selected {
-      return AnyShapeStyle(XMTheme.selectedFill)
-    }
-    return AnyShapeStyle(hovered ? XMTheme.surfaceHover : Color.white.opacity(0.035))
-  }
-}
-
-struct ConnectionGuide: View {
-  @EnvironmentObject private var controller: HeadphoneController
-  var showPrivacyNote = true
-
   var body: some View {
-    VStack(alignment: .leading, spacing: 18) {
-      if controller.conn.isUp || controller.conn == .connecting {
-        HStack(spacing: 12) {
-          ProgressView().controlSize(.small)
-          VStack(alignment: .leading, spacing: 4) {
-            Text("Getting everything in tune").font(.headline)
-            Text("Reading your headphone settings. Controls will be ready in a moment.")
-              .font(.callout).foregroundStyle(XMTheme.secondaryText)
-          }
-        }
-      } else {
-        Text("A direct connection. Just you and your music.")
-          .font(.title3.weight(.semibold))
-        Text("Turn on your WH-1000XM5 and connect it to this Mac as an audio device. sony_for_mac will take it from there.")
-          .font(.callout).foregroundStyle(XMTheme.secondaryText)
+    if available {
+      Button(action: action) { tile }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(selected ? "\(profile.summary)\nClick to restore your previous settings" : profile.summary)
+        .accessibilityLabel(selected ? "Turn off \(profile.title)" : "Apply \(profile.title): \(profile.summary)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
+    } else {
+      tile.accessibilityElement(children: .combine).help(profile.summary)
+    }
+  }
+
+  private var tile: some View {
+    VStack(alignment: compact ? .center : .leading, spacing: compact ? 6 : 8) {
+      Image(systemName: profile.symbol)
+        .font(.system(compact ? .title3 : .title2, weight: .medium))
+        .foregroundStyle(ink)
+        .frame(height: compact ? 18 : 28)
+        .accessibilityHidden(true)
+      Text(profile.title)
+        .font(compact ? .caption.weight(.semibold) : .headline)
+      if !compact {
+        Text(profile.detail)
+          .font(.callout)
+          .foregroundStyle(XMTheme.secondaryText)
           .fixedSize(horizontal: false, vertical: true)
-        Button {
-          if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
-            NSWorkspace.shared.open(url)
-          }
-        } label: {
-          Label("Open Bluetooth Settings", systemImage: "arrow.up.right")
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        Text("If asked, allow Bluetooth access in System Settings → Privacy & Security.")
-          .font(.caption).foregroundStyle(XMTheme.secondaryText)
+          .frame(minHeight: 32, alignment: .topLeading)
       }
-      if showPrivacyNote { PrivacyNote() }
     }
-    .padding(22)
-    .xmCardSurface()
+    .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+    .padding(compact ? 9 : 15)
+    .background(alignment: .topTrailing) {
+      if !compact {
+        ProfileLines(profile: profile, ink: ink)
+          .frame(width: 115, height: 54)
+      }
+    }
+    .background(ink.opacity(selected ? 0.24 : hovered ? 0.16 : 0.085))
+    .background(XMTheme.surface)
+    .clipShape(.rect(cornerRadius: compact ? 12 : 16))
+    .overlay {
+      RoundedRectangle(cornerRadius: compact ? 12 : 16)
+        .strokeBorder(ink.opacity(selected ? 1 : hovered ? 0.65 : 0.17), lineWidth: selected ? 2 : 1)
+    }
+    .overlay(alignment: .topTrailing) {
+      if selected {
+        Image(systemName: "checkmark.circle.fill")
+          .font(compact ? .caption : .title3)
+          .foregroundStyle(XMTheme.surface, ink)
+          .padding(compact ? 5 : 10)
+      }
+    }
+    .contentShape(.rect(cornerRadius: compact ? 12 : 16))
   }
 }
 
-struct PrivacyNote: View {
+/// Different contours for each profile, kept clear of the label and icon.
+private struct ProfileLines: View {
+  let profile: ListeningProfile
+  let ink: Color
+
   var body: some View {
-    Label {
-      VStack(alignment: .leading, spacing: 3) {
-        Text("Private by design").font(.caption.weight(.semibold))
-        Text("Direct Bluetooth. No account, cloud, or analytics.")
-          .font(.caption).foregroundStyle(XMTheme.secondaryText)
+    Canvas { context, size in
+      let fade = GraphicsContext.Shading.linearGradient(
+        Gradient(colors: [.clear, ink.opacity(0.58)]), startPoint: .zero,
+        endPoint: CGPoint(x: size.width, y: 0))
+      for index in 0..<12 {
+        let offset = CGFloat(index) * 3.5
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: offset + 16))
+        switch profile {
+        case .focus:
+          path.addCurve(to: CGPoint(x: 120, y: offset - 36),
+                        control1: CGPoint(x: 76, y: offset + 45), control2: CGPoint(x: 50, y: offset - 36))
+        case .commute:
+          path.addLine(to: CGPoint(x: 46, y: offset + 16))
+          path.addLine(to: CGPoint(x: 88, y: offset - 26))
+          path.addLine(to: CGPoint(x: 120, y: offset - 26))
+        case .aware:
+          path.addCurve(to: CGPoint(x: 120, y: offset - 14),
+                        control1: CGPoint(x: 72, y: offset - 62), control2: CGPoint(x: 54, y: offset + 60))
+        case .podcast:
+          for x in stride(from: 12, through: 120, by: 12) {
+            path.addLine(to: CGPoint(x: CGFloat(x), y: x.isMultiple(of: 24) ? offset + 16 : offset - CGFloat(x) / 3))
+          }
+        }
+        context.stroke(path, with: fade, lineWidth: 1)
       }
-    } icon: {
-      Image(systemName: "lock.shield").foregroundStyle(XMTheme.accentBright)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityHidden(true)
   }
 }

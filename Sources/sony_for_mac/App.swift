@@ -111,11 +111,11 @@ final class DashboardWindowController: NSObject {
         .environmentObject(automation))
     hosting.sizingOptions = [.minSize]
     let window = NSWindow(contentViewController: hosting)
-    window.title = "sony_for_mac"
+    window.title = "Sony for Mac"
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
     window.toolbarStyle = .unifiedCompact
     window.isReleasedWhenClosed = false
-    window.setContentSize(NSSize(width: 960, height: 900))
+    window.setContentSize(NSSize(width: 960, height: 820))
     window.center()
     return window
   }
