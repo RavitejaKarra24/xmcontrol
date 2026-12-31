@@ -3,28 +3,55 @@ import SwiftUI
 struct PanelView: View {
   @EnvironmentObject private var controller: HeadphoneController
   var openDashboard: () -> Void = {}
+  #if SONY_SNAPSHOTS
+    var targetHeight: CGFloat? = nil
+  #endif
 
   var body: some View {
     // Leave room for the popover arrow. A confirmation plus multipoint controls
     // can exceed a small display even though the usual panel fits without scrolling.
     let limit = (NSScreen.main?.visibleFrame.height ?? 760) - 80
+    #if SONY_SNAPSHOTS
+      let extra: CGFloat = targetHeight == nil ? 0 : 5
+      let fixedVertical = targetHeight == nil
+    #else
+      let fixedVertical = true
+    #endif
     VStack(spacing: 0) {
-      ViewThatFits(in: .vertical) {
-        content
-        ScrollView { content }.frame(height: limit)
-      }
-      .frame(maxHeight: limit)
-      ConnectionFooter(openDashboard: openDashboard)
+      #if SONY_SNAPSHOTS
+        if targetHeight != nil {
+          content(extra: extra)
+          Spacer(minLength: 0)
+          ConnectionFooter(openDashboard: openDashboard)
+        } else {
+          ViewThatFits(in: .vertical) {
+            content(extra: 0)
+            ScrollView { content(extra: 0) }.frame(height: limit)
+          }
+          .frame(maxHeight: limit)
+          ConnectionFooter(openDashboard: openDashboard)
+        }
+      #else
+        ViewThatFits(in: .vertical) {
+          content(extra: 0)
+          ScrollView { content(extra: 0) }.frame(height: limit)
+        }
+        .frame(maxHeight: limit)
+        ConnectionFooter(openDashboard: openDashboard)
+      #endif
     }
     .frame(width: 390)
-    .fixedSize(horizontal: false, vertical: true)
+    #if SONY_SNAPSHOTS
+      .frame(height: targetHeight)
+    #endif
+    .fixedSize(horizontal: false, vertical: fixedVertical)
     .xmPaper()
   }
 
-  private var content: some View {
+  private func content(extra: CGFloat) -> some View {
     VStack(spacing: 0) {
       StatusHeader(compact: true)
-      VStack(spacing: 14) {
+      VStack(spacing: 14 + extra) {
         HeadphoneAlertBanner()
         if controller.isReady {
           AmbientSection(compact: true)
@@ -36,7 +63,7 @@ struct PanelView: View {
         }
       }
       .padding(.horizontal, 20)
-      .padding(.vertical, 16)
+      .padding(.vertical, 16 + extra)
     }
   }
 }

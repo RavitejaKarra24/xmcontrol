@@ -28,7 +28,7 @@ struct Snapshots {
           view.environmentObject(controller).environmentObject(automation)
             .defaultAppStorage(defaults), name: name)
       }
-      try capture(PanelView(), "panel-\(state)")
+      try capture(PanelView(targetHeight: state == "connected" ? 678 : nil), "panel-\(state)")
       if state != "alert" {
         try capture(MainWindowView().frame(width: 960, height: 820), "dashboard-\(state)")
       }
