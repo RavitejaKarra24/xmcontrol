@@ -1,79 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <!-- Canvas: the app's near-black with a cool lift toward the top -->
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#141a2a"/>
-      <stop offset="1" stop-color="#06080d"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.28" cy="0.18" r="0.75">
-      <stop offset="0" stop-color="#0a85ff" stop-opacity="0.42"/>
-      <stop offset="0.55" stop-color="#0a85ff" stop-opacity="0.08"/>
-      <stop offset="1" stop-color="#0a85ff" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.04"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.10"/>
-    </linearGradient>
-    <!-- Accent: XMTheme.accentBright → accent → accentDeep -->
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#66ccff"/>
-      <stop offset="0.5" stop-color="#0a85ff"/>
-      <stop offset="1" stop-color="#005cdb"/>
-    </linearGradient>
-    <linearGradient id="cup" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#5cc2ff"/>
-      <stop offset="1" stop-color="#0057d1"/>
-    </linearGradient>
-    <linearGradient id="bars" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#9fdcff"/>
-    </linearGradient>
-    <radialGradient id="halo" cx="512" cy="580" r="300" gradientUnits="userSpaceOnUse"
-                    gradientTransform="translate(512 580) scale(1 0.85) translate(-512 -580)">
-      <stop offset="0" stop-color="#0a85ff" stop-opacity="0.40"/>
-      <stop offset="0.45" stop-color="#0a85ff" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#0a85ff" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <filter id="shadow" x="-25%" y="-25%" width="150%" height="160%">
       <feGaussianBlur stdDeviation="14"/>
     </filter>
-    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <linearGradient id="ivory" x2="0" y2="1">
+      <stop stop-color="#fffef5"/><stop offset=".58" stop-color="#fff3d6"/>
+      <stop offset="1" stop-color="#d2ac6c"/>
+    </linearGradient>
+    <linearGradient id="cushion">
+      <stop stop-color="#846b50"/><stop offset=".55" stop-color="#e2c598"/>
+      <stop offset="1" stop-color="#ffedc6"/>
+    </linearGradient>
+    <path id="band" d="M248 621 V490 C248 121 776 121 776 490 V621" fill="none"/>
+    <!-- The XM5's slim stem meets a single swept, oval cup. -->
+    <g id="cup" stroke="#102e27" stroke-width="14">
+      <path d="M222 468h52v95h-52z" fill="url(#ivory)"/>
+      <path d="M222 490h52" stroke="#b98135" stroke-width="13"/>
+      <g transform="rotate(-15 316 650)">
+        <rect x="317" y="515" width="88" height="282" rx="44" fill="url(#cushion)"/>
+        <path d="M329 557v196c0 37-20 52-50 42-61-19-76-80-76-144 0-72 19-123 76-138 33-9 50 8 50 44Z" fill="url(#ivory)"/>
+        <path d="M237 592q8-33 37-44" fill="none" stroke="#bc843c" stroke-linecap="round" stroke-width="11"/>
+      </g>
+    </g>
+    <g id="phones">
+      <use xlink:href="#band" stroke="#102e27" stroke-width="94"/>
+      <use xlink:href="#band" stroke="url(#ivory)" stroke-width="66"/>
+      <use xlink:href="#cup"/><use xlink:href="#cup" transform="translate(1024 0) scale(-1 1)"/>
+    </g>
   </defs>
-
-  <!-- Tile -->
-  <rect x="100" y="112" width="824" height="824" rx="185" fill="#000" opacity="0.45" filter="url(#shadow)"/>
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100" y="112" width="824" height="824" rx="185" fill="#062f25" opacity=".36" filter="url(#shadow)"/>
   <g clip-path="url(#tile)">
-    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
-    <!-- Halo behind the headphones -->
-    <rect x="100" y="100" width="824" height="824" fill="url(#halo)"/>
-  </g>
-  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
-
-  <!-- Headband -->
-  <path d="M 322 600 L 322 548 A 190 190 0 0 1 702 548 L 702 600"
-        fill="none" stroke="url(#accent)" stroke-width="46" stroke-linecap="round"/>
-  <!-- Headband highlight -->
-  <path d="M 352 470 A 190 190 0 0 1 512 380"
-        fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="10" stroke-linecap="round"/>
-
-  <!-- Ear cups -->
-  <rect x="268" y="530" width="112" height="218" rx="56" fill="url(#cup)"/>
-  <rect x="644" y="530" width="112" height="218" rx="56" fill="url(#cup)"/>
-  <!-- Cushions (inner faces) -->
-  <rect x="352" y="556" width="40" height="166" rx="20" fill="#0b1324"/>
-  <rect x="632" y="556" width="40" height="166" rx="20" fill="#0b1324"/>
-  <!-- Cup highlights -->
-  <rect x="290" y="556" width="12" height="96" rx="6" fill="#ffffff" opacity="0.35"/>
-  <rect x="666" y="556" width="12" height="96" rx="6" fill="#ffffff" opacity="0.35"/>
-
-  <!-- Equalizer between the cups -->
-  <g fill="url(#bars)">
-    <rect x="436" y="609" width="20" height="60"  rx="10"/>
-    <rect x="468" y="574" width="20" height="130" rx="10"/>
-    <rect x="502" y="544" width="20" height="190" rx="10"/>
-    <rect x="536" y="584" width="20" height="110" rx="10"/>
-    <rect x="568" y="614" width="20" height="50"  rx="10"/>
+    <rect width="1024" height="1024" fill="#143d34"/>
+    <image xlink:href="Art/near.jpg" x="-10" y="96" width="1240" height="832" preserveAspectRatio="xMidYMid slice"/>
+    <rect width="1024" height="1024" fill="#00211e" opacity=".14"/>
+    <use xlink:href="#phones" transform="translate(0 17)" filter="url(#shadow)" opacity=".65"/>
+    <use xlink:href="#phones"/>
+    <rect x="102" y="102" width="820" height="820" rx="183" stroke="#fff1cc" stroke-opacity=".38" stroke-width="4" fill="none"/>
   </g>
 </svg>

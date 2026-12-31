@@ -34,7 +34,8 @@ wait_for_exit() {
   done
 }
 
-ditto "$ROOT/$APP_NAME.app" "$STAGING/$APP_NAME.app"
+# Install the product itself, leaving no launchable copy in the checkout.
+mv "$ROOT/$APP_NAME.app" "$STAGING/$APP_NAME.app"
 codesign --verify --deep --strict "$STAGING/$APP_NAME.app"
 pkill -x "$APP_NAME" 2>/dev/null || true
 wait_for_exit "$APP_NAME"

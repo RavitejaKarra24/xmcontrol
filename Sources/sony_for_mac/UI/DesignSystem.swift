@@ -3,31 +3,38 @@ import SwiftUI
 // MARK: - Visual language
 
 enum XMTheme {
-  // Resolve at draw time so an open panel follows macOS appearance changes.
-  static func color(light: UInt32, dark: UInt32) -> Color {
-    Color(nsColor: NSColor(name: nil) { appearance in
-      let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-      return NSColor(
-        srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
-        blue: CGFloat(rgb & 255) / 255, alpha: 1)
-    })
+  private static func color(_ rgb: UInt32) -> Color {
+    Color(
+      .sRGB, red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
+      blue: Double(rgb & 255) / 255)
   }
 
-  static let canvas = color(light: 0xF3F2EE, dark: 0x151516)
-  static let surface = color(light: 0xFFFEFC, dark: 0x202022)
-  static let inset = color(light: 0xF1F0EC, dark: 0x2D2D30)
-  static let surfaceHover = color(light: 0xE5E3DD, dark: 0x3B3B3E)
-  static let hairline = Color(nsColor: .separatorColor)
-  static let hairlineStrong = Color.primary.opacity(0.30)
-  static let secondaryText = Color.primary.opacity(0.76)
-  static let tertiaryText = Color.primary.opacity(0.64)
-  static let accent = color(light: 0xB3450B, dark: 0xFF965D)
-  static let onAccent = color(light: 0xFFFFFF, dark: 0x291609)
-  static let success = color(light: 0x17684F, dark: 0x83DEBA)
-  static let warning = color(light: 0x895308, dark: 0xFFCA75)
+  static let canvas = color(0xFBF6E9)
+  static let surface = color(0xFFFCF5)
+  static let inset = color(0xEAE9D9)
+  static let surfaceHover = color(0xDFE4CE)
+  static let hairline = color(0xDDD9C6)
+  static let hairlineStrong = color(0x86988A)
+  static let ink = color(0x143D34)
+  static let secondaryText = color(0x3F5A50)
+  static let tertiaryText = color(0x58665A)
+  static let accent = color(0x195346)
+  static let onAccent = surface
+  static let success = color(0x17684F)
+  static let warning = color(0x943C1B)
+  static let gold = color(0xFFCF70)
+  static let brass = color(0xAE7329)
+  static let heading = Font.system(.title2, design: .serif, weight: .semibold)
 }
 
 extension View {
+  func xmPaper() -> some View {
+    background(XMTheme.canvas)
+      .foregroundStyle(XMTheme.ink)
+      .tint(XMTheme.accent)
+      .environment(\.colorScheme, .light)
+  }
+
   func xmCardSurface() -> some View {
     background(XMTheme.surface, in: .rect(cornerRadius: 16))
       .overlay {
@@ -59,18 +66,30 @@ struct ControlCard<Content: View, Trailing: View>: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: compact ? 10 : 16) {
+    if compact {
+      VStack(spacing: 10) {
+        trailing
+        content
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel(title)
+    } else {
+      card
+    }
+  }
+
+  private var card: some View {
+    VStack(alignment: .leading, spacing: 14) {
       HStack(spacing: 8) {
         Image(systemName: symbol)
-          .font(.system(compact ? .body : .title3, weight: .medium))
-          .foregroundStyle(XMTheme.accent)
-          .frame(width: compact ? 16 : 20)
+          .font(.system(.title3, weight: .medium))
+          .foregroundStyle(XMTheme.brass)
+          .frame(width: 20)
           .accessibilityHidden(true)
 
         Text(title)
-          .font(compact ? .headline : .title3.weight(.semibold))
+          .font(XMTheme.heading)
           .accessibilityAddTraits(.isHeader)
-          .foregroundStyle(.primary)
 
         Spacer(minLength: 8)
         trailing
@@ -78,7 +97,7 @@ struct ControlCard<Content: View, Trailing: View>: View {
 
       content
     }
-    .padding(compact ? 14 : 18)
+    .padding(18)
     .xmCardSurface()
   }
 }
@@ -114,24 +133,45 @@ struct FeatureToggleRow: View {
 
       VStack(alignment: .leading, spacing: 2) {
         Text(title)
-          .font(.callout.weight(.medium))
+          .font(.body.weight(.medium))
         Text(subtitle)
-          .font(.caption)
+          .font(.callout)
           .foregroundStyle(XMTheme.secondaryText)
-          .lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true)
       }
 
       Spacer(minLength: 10)
-      Toggle("", isOn: $isOn)
-        .labelsHidden()
-        .toggleStyle(.switch)
-        .controlSize(.small)
-        .tint(XMTheme.accent)
+      Toggle(title, isOn: $isOn)
+        .toggleStyle(OrchardSwitch())
     }
     .accessibilityElement(children: .ignore)
     .accessibilityRepresentation {
       Toggle("\(title), \(subtitle)", isOn: $isOn)
     }
+  }
+}
+
+private struct OrchardSwitch: ToggleStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var hovered = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    Button {
+      configuration.isOn.toggle()
+    } label: {
+      Capsule()
+        .fill(configuration.isOn ? XMTheme.accent : XMTheme.tertiaryText)
+        .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+          Circle().fill(configuration.isOn ? XMTheme.gold : XMTheme.surface).padding(3)
+        }
+        .frame(width: 38, height: 22)
+        .frame(height: 26)
+        .contentShape(Rectangle())
+        .brightness(hovered ? 0.08 : 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isOn)
+    }
+    .buttonStyle(.plain)
+    .onHover { hovered = $0 }
   }
 }
 
@@ -177,9 +217,11 @@ struct IconActionButton: View {
       Image(systemName: symbol)
         .font(.system(.callout, weight: .semibold))
         .frame(width: size, height: size)
-        .foregroundStyle(prominent ? XMTheme.onAccent : Color.primary)
+        .foregroundStyle(prominent ? XMTheme.gold : XMTheme.ink)
         .background(prominent ? XMTheme.accent : XMTheme.inset, in: Circle())
-        .overlay { Circle().fill(Color.primary.opacity(hovered ? 0.12 : 0)) }
+        .overlay {
+          Circle().fill((prominent ? XMTheme.gold : XMTheme.accent).opacity(hovered ? 0.18 : 0))
+        }
         .contentShape(Circle())
     }
     .buttonStyle(.plain)

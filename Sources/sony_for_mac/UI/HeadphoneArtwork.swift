@@ -103,95 +103,6 @@ enum XM5Finish: String, CaseIterable, Identifiable {
   }
 }
 
-/// Glowing acoustic orb and concentric soundwave rings anchored behind the 3D WH-1000XM5.
-struct HeadphoneBackdrop: View {
-  var ancMode: ANCMode = .noiseCancelling
-  var isConnected: Bool = true
-  var compact: Bool = false
-
-  private var orbTopColor: Color {
-    guard isConnected else { return Color(red: 0.62, green: 0.42, blue: 0.30) }
-    switch ancMode {
-    case .noiseCancelling: return Color(red: 1.0, green: 0.62, blue: 0.32)
-    case .ambient: return Color(red: 1.0, green: 0.72, blue: 0.36)
-    case .off: return Color(red: 0.68, green: 0.45, blue: 0.31)
-    }
-  }
-
-  private var orbBottomColor: Color {
-    guard isConnected else { return Color(red: 0.38, green: 0.21, blue: 0.14) }
-    switch ancMode {
-    case .noiseCancelling: return Color(red: 0.85, green: 0.30, blue: 0.11)
-    case .ambient: return Color(red: 0.88, green: 0.41, blue: 0.13)
-    case .off: return Color(red: 0.42, green: 0.22, blue: 0.14)
-    }
-  }
-
-  private var ringColor: Color {
-    guard isConnected else { return Color(red: 0.90, green: 0.54, blue: 0.28) }
-    switch ancMode {
-    case .noiseCancelling: return Color(red: 1.0, green: 0.56, blue: 0.24)
-    case .ambient: return Color(red: 1.0, green: 0.68, blue: 0.30)
-    case .off: return Color(red: 0.82, green: 0.52, blue: 0.34)
-    }
-  }
-
-  var body: some View {
-    Canvas { context, size in
-      let centerX = size.width - (compact ? 78 : 160)
-      let centerY = size.height / 2
-      let orbRadius = min(size.height * (compact ? 0.34 : 0.37), compact ? 44 : 74)
-      guard orbRadius > 0 else { return }
-
-      // Soft ambient halo bleeding into the charcoal header
-      let haloRadius = orbRadius * 2.55
-      let haloOpacity = isConnected ? (ancMode == .off ? 0.18 : 0.28) : 0.12
-      context.fill(
-        Path(ellipseIn: CGRect(
-          x: centerX - haloRadius, y: centerY - haloRadius,
-          width: haloRadius * 2, height: haloRadius * 2)),
-        with: .radialGradient(
-          Gradient(colors: [
-            ringColor.opacity(haloOpacity),
-            ringColor.opacity(haloOpacity * 0.28),
-            .clear,
-          ]),
-          center: CGPoint(x: centerX, y: centerY),
-          startRadius: orbRadius * 0.65,
-          endRadius: haloRadius))
-
-      // Concentric acoustic waves
-      let step: CGFloat = ancMode == .ambient ? (compact ? 8.5 : 13.5) : (compact ? 6.5 : 10.5)
-      let maxRing = orbRadius * (compact ? 2.4 : 2.9)
-      let baseAlpha: Double = isConnected ? (ancMode == .off ? 0.20 : 0.36) : 0.16
-      var r = orbRadius + step
-      while r <= maxRing {
-        let progress = (r - orbRadius) / (maxRing - orbRadius)
-        let alpha = baseAlpha * max(0, 1 - Double(progress))
-        context.stroke(
-          Path(ellipseIn: CGRect(x: centerX - r, y: centerY - r, width: r * 2, height: r * 2)),
-          with: .color(ringColor.opacity(alpha)),
-          lineWidth: compact ? 0.9 : 1.1)
-        r += step
-      }
-
-      // Core warm acoustic orb
-      context.fill(
-        Path(ellipseIn: CGRect(
-          x: centerX - orbRadius, y: centerY - orbRadius,
-          width: orbRadius * 2, height: orbRadius * 2)),
-        with: .linearGradient(
-          Gradient(colors: [orbTopColor, orbBottomColor]),
-          startPoint: CGPoint(x: centerX - orbRadius * 0.72, y: centerY - orbRadius * 0.72),
-          endPoint: CGPoint(x: centerX + orbRadius * 0.48, y: centerY + orbRadius * 0.88)))
-    }
-    .accessibilityHidden(true)
-    .allowsHitTesting(false)
-    .animation(.easeOut(duration: 0.4), value: ancMode)
-    .animation(.easeOut(duration: 0.4), value: isConnected)
-  }
-}
-
 /// Interactive native Metal 3D Sony WH-1000XM5 shared by the menu bar panel and dashboard.
 /// Supports hover parallax, click-and-drag 360° orbit with smooth spring-back, and all four
 /// official WH-1000XM5 finishes.
@@ -203,6 +114,7 @@ struct HeadphoneArtwork: View {
   @AppStorage("xm5Finish") private var finishRaw = XM5Finish.silver.rawValue
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var hovered = false
+  @FocusState private var focusedFinish: XM5Finish?
 
   private var finish: XM5Finish {
     XM5Finish(rawValue: finishRaw) ?? .silver
@@ -234,18 +146,23 @@ struct HeadphoneArtwork: View {
       finishSwitcher
         .padding(.trailing, compact ? 8 : 14)
         .padding(.bottom, compact ? 6 : 10)
-        .opacity(hovered ? 1 : 0)
-        .animation(.easeOut(duration: 0.18), value: hovered)
+        .opacity(hovered || focusedFinish != nil ? 1 : 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovered)
     }
     .onHover { isOver in
       hovered = isOver
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Sony WH-1000XM5 3D model, \(finish.label)")
+    .accessibilityActions {
+      ForEach(XM5Finish.allCases) { item in
+        Button("Use \(item.label) finish") { finishRaw = item.rawValue }
+      }
+    }
   }
 
   private var finishSwitcher: some View {
-    HStack(spacing: compact ? 5 : 6) {
+    HStack(spacing: 0) {
       ForEach(XM5Finish.allCases) { item in
         let selected = item == finish
         Button {
@@ -253,24 +170,27 @@ struct HeadphoneArtwork: View {
         } label: {
           Circle()
             .fill(item.swatchColor)
-            .frame(width: compact ? 8 : 10, height: compact ? 8 : 10)
+            .frame(width: compact ? 13 : 15, height: compact ? 13 : 15)
             .overlay {
               Circle().strokeBorder(
-                selected ? Color.white.opacity(0.95) : Color.white.opacity(0.28),
+                selected ? XMTheme.gold : Color.white.opacity(0.45),
                 lineWidth: selected ? 1.5 : 0.75
               )
             }
             .scaleEffect(selected ? 1.12 : 1.0)
+            .frame(width: 23, height: 23)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focused($focusedFinish, equals: item)
         .help(item.label)
         .accessibilityLabel("\(item.label) finish")
         .accessibilityAddTraits(selected ? .isSelected : [])
       }
     }
-    .padding(.horizontal, compact ? 6 : 8)
-    .padding(.vertical, compact ? 4 : 5)
-    .background(.black.opacity(0.42), in: Capsule())
+    .padding(.horizontal, 5)
+    .padding(.vertical, 2)
+    .background(XMTheme.ink, in: Capsule())
     .overlay {
       Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
     }
@@ -341,7 +261,7 @@ private enum XM5SceneAssets {
     softbox(cx: 135, cy: 190, rx: 120, ry: 55, r: 1.0, g: 0.99, b: 0.96, a: 0.95)
     // Overhead rim strip catching the thin cylindrical headband arch
     softbox(cx: 260, cy: 235, rx: 190, ry: 28, r: 0.95, g: 0.97, b: 1.0, a: 0.80)
-    // Warm orange acoustic orb bounce on the right/rear
+    // Warm sunlight on the right/rear
     softbox(cx: 395, cy: 125, rx: 115, ry: 75, r: 1.0, g: 0.56, b: 0.24, a: 0.85)
     // Cool crisp fill on the far left
     softbox(cx: 45, cy: 130, rx: 60, ry: 45, r: 0.78, g: 0.88, b: 1.0, a: 0.45)
@@ -543,7 +463,7 @@ private final class InteractiveXM5SCNView: SCNView {
         }
       }
 
-      // Sync warm rim light with the live orb behind the headphones
+      // Let the listening mode change the warmth of the rim light.
       let rimScale: CGFloat = isConnected ? (ancMode == .off ? 0.55 : 1.0) : 0.40
       self.rimLight?.intensity = finish.rimLightIntensity * rimScale
       self.rimLight?.color =
@@ -588,7 +508,7 @@ private final class InteractiveXM5SCNView: SCNView {
   override func mouseExited(with event: NSEvent) {
     onHoverChange?(false)
     guard !isDragging, dragYaw == 0, dragPitch == 0 else { return }
-    animateToHeroPose(duration: 0.45)
+    animateToHeroPose(duration: reduceMotion ? 0 : 0.45)
   }
 
   override func mouseMoved(with event: NSEvent) {

@@ -114,6 +114,8 @@ install_binary() {
 install_binary "$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp "$ROOT/Resources/sony-xm5.scn" "$APP/Contents/Resources/sony-xm5.scn"
+mkdir "$APP/Contents/Resources/Art"
+cp "$ROOT"/Resources/Art/{orchard,off,near,mid,far}.jpg "$APP/Contents/Resources/Art/"
 
 # Ensure contents are writable before stripping attributes and signing.
 chmod -R u+w "$APP"

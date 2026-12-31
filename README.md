@@ -1,13 +1,45 @@
 # sony_for_mac
 
-Your listening space, right on your Mac. A native menu bar companion for the
-**Sony WH-1000XM5**, built with Swift and SwiftUI.
+A native macOS menu bar companion for the **Sony WH-1000XM5**, built with Swift and SwiftUI.
 
-Control noise cancelling, transparency, equalizer, playback, and headphone
-settings through a direct Bluetooth connection. No Sony account, cloud,
-analytics, Electron, or external package dependencies.
+Control noise cancelling, transparency, equalizer, live sound pressure, multipoint devices, playback, and headphone settings over direct Bluetooth — no Sony account, cloud, analytics, Electron, or third-party dependencies.
 
-## A profile for your moment
+### Menu bar quick panel
+
+<p align="center">
+  <img src="Docs/orchard-panel.png" width="340" alt="Sony menu bar panel in Noise Cancelling mode with Silver WH-1000XM5 and Commute profile selected" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="Docs/orchard-panel-transparency.png" width="340" alt="Sony menu bar panel in Transparency mode with Midnight Blue WH-1000XM5, Focus on Voice, and multipoint device switcher" />
+</p>
+
+### Full dashboard
+
+<p align="center">
+  <img src="Docs/orchard-dashboard.png" width="740" alt="Sony for Mac full dashboard showing listening profiles, transparency, 6-band equalizer, live sound pressure meter, Bluetooth priority, Smart Audio, multipoint devices, headphone controls, power, and automation" />
+</p>
+
+## Install and run
+
+Requires **macOS 14 or later** and Apple's Command Line Tools:
+
+```sh
+xcode-select --install
+./Scripts/run.sh
+```
+
+Or install into `~/Applications`:
+
+```sh
+./install.sh
+```
+
+Allow Bluetooth access when macOS asks and connect your WH-1000XM5 in Bluetooth Settings. Click the headphones menu bar icon for quick controls, or right-click it for Reconnect and Quit.
+
+Use `INSTALL_DIR=/Applications ./install.sh` to choose another folder, or `OPEN_APP=0 ./install.sh` to install without launching. Add the app to Login Items in System Settings to start at login.
+
+This app was previously named XMControl. The installer quits and replaces an `XMControl.app` in the same folder, and a saved EQ curve carries over on first launch. Build products are ad-hoc signed with hardened runtime for local use (not Developer ID signed or notarized).
+
+## Profiles
 
 | Profile | Listening mode | EQ | Speak-to-Chat |
 | --- | --- | --- | --- |
@@ -16,22 +48,19 @@ analytics, Electron, or external package dependencies.
 | Aware | Transparency, level 20 | Flat and balanced | Off |
 | Podcast | Noise cancelling | Reduced bass, clearer mids | Off |
 
-These are app-authored starting points, not Sony factory presets. Each uses
-six-band custom EQ. Profiles leave volume, DSEE, Bluetooth priority, and power
-preferences unchanged. Aware lets ambient sound through but does not guarantee
-awareness of your surroundings.
+App-authored starting points using six-band custom EQ. Volume, DSEE, Bluetooth priority, and power preferences stay unchanged.
 
-## Controls
+<details>
+<summary><strong>Full feature breakdown</strong></summary>
 
 - **Live sound pressure:** a headphone-reported dB estimate, refreshed about every
   two seconds, with explicit unavailable and stale states. Available in the quick
   panel and dashboard. Enable Safe Listening in Sony Sound Connect if needed.
   Verified with live XM5 firmware 2.5.1 replies. Read the
   [sound-level investigation](sound_level.md) for protocol details and model support.
-
 - **Quick panel:** listening profiles, ambient sound, and playback from the menu
   bar, with an **All controls** shortcut to the full dashboard. When another
-  device is connected too, a **Play here** switch appears.
+  device is connected too, a **Switch** control appears.
 - **Listening mode:** noise cancelling, transparency (1–20), and off, with Focus
   on Voice in transparency mode.
 - **Equalizer:** Sony preset selection and six custom bands: Clear Bass, 400 Hz,
@@ -62,35 +91,7 @@ are sent immediately (sliders are debounced); profiles and EQ selections request
 fresh state afterward. Multi-setting profiles are not atomic: a disconnect can
 interrupt application. Reconnect and apply again if necessary.
 
-## Build and run
-
-Requires **macOS 14 or later** and Apple's Command Line Tools:
-
-```sh
-xcode-select --install
-./Scripts/run.sh
-```
-
-Allow Bluetooth access when macOS asks. Connect the WH-1000XM5 to your Mac as an
-audio device in Bluetooth Settings. Click the headphones menu bar icon for quick
-controls, or right-click it for Reconnect and Quit.
-
-To install a local build into `~/Applications`:
-
-```sh
-./install.sh
-```
-
-Use `INSTALL_DIR=/Applications ./install.sh` to choose another installation
-folder, or `OPEN_APP=0 ./install.sh` to install without launching. Add the app to
-Login Items in System Settings if you want it to start at login.
-
-This app was previously named XMControl. The installer quits and replaces an
-`XMControl.app` in the same folder, and a saved EQ curve carries over on first
-launch.
-
-Build products are ad-hoc signed with hardened runtime for local use. They are
-not Developer ID signed or notarized for general binary distribution.
+</details>
 
 ## Development and tests
 
@@ -99,11 +100,16 @@ swift build
 ./Scripts/test.sh                 # works with Command Line Tools alone
 swift test                        # alternative: requires full Xcode / XCTest
 ./Scripts/package_app.sh release  # build, package, sign, and verify
-./Scripts/make_icon.sh            # regenerate AppIcon.icns from AppIcon.svg (needs librsvg)
+./Scripts/make_icon.sh            # regenerate AppIcon.icns (needs librsvg)
+./Scripts/snapshots.sh            # offscreen UI renders in /tmp/sony-*.png
 ```
 
-The app icon's source is `Resources/AppIcon.svg`; the generated
-`Resources/AppIcon.icns` is committed so builds need no extra tools.
+The snapshot executable uses sample readings and paired devices. It excludes the
+app delegate and cannot start Bluetooth.
+
+`Resources/Art/` contains the orchard and four profile prints adapted from Sfera.
+The icon combines `Resources/AppIcon.svg` and `Resources/Art/near.jpg`; the
+prebuilt `Resources/AppIcon.icns` keeps librsvg optional.
 
 The regression suite covers every frame split, all escaped byte values, corrupt
 and oversized input, deterministic random streams, payload validation, preset

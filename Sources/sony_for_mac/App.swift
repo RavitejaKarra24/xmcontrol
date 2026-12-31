@@ -114,6 +114,9 @@ final class DashboardWindowController: NSObject {
     window.title = "Sony for Mac"
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
     window.toolbarStyle = .unifiedCompact
+    window.appearance = NSAppearance(named: .aqua)
+    window.titlebarAppearsTransparent = true
+    window.backgroundColor = NSColor(XMTheme.canvas)
     window.isReleasedWhenClosed = false
     window.setContentSize(NSSize(width: 960, height: 820))
     window.center()
@@ -155,7 +158,8 @@ final class StatusItemController: NSObject {
       rootView: PanelView(openDashboard: { [weak self] in self?.openDashboard() })
         .environmentObject(controller)
         .environmentObject(automation))
-    // Size the popover to the panel's content so it never needs to scroll.
+    // Let the panel grow with its controls up to the display's available height.
+    popover.appearance = NSAppearance(named: .aqua)
     hosting.sizingOptions = [.preferredContentSize]
     popover.contentViewController = hosting
 

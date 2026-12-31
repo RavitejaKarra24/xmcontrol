@@ -123,18 +123,57 @@ final class HeadphoneController: ObservableObject {
   private var audioDSEEType: UInt8 { 0x01 }
   private var audioConnModeType: UInt8 { 0x00 }
 
-  func ensureStarted() {
-    guard link == nil else { return }
-    let link = SonyLink()
-    link.onState = { [weak self] state in
-      self?.handleLinkState(state)
+  #if SONY_SNAPSHOTS
+    // The offscreen renderer has no app delegate, Bluetooth channel or timers.
+    func ensureStarted() { preconditionFailure("Snapshots must not start Bluetooth") }
+
+    func preview(profile: ListeningProfile?, detailed: Bool) {
+      hostAddress = "02:00:00:00:00:01"
+      conn = .connected("WH-1000XM5")
+      firmware = "2.5.1"
+      battery = BatteryInfo(percent: 80, charging: .notCharging)
+      codec = .aac
+      soundPressure = .reading(68)
+      activeProfile = profile
+      anc = profile?.anc ?? ANCState(mode: .ambient, ambientLevel: 12, voiceFocus: true)
+      eq = profile?.eq ?? EQState(bands: [13, 9, 11, 14, 12, 11])
+      dseeOn = true
+      speakToChatOn = profile == nil
+      isReady = true
+      if detailed {
+        savedEQBands = EQState.flat.bands
+        touchPanelOn = true
+        pauseWhenRemoved = true
+        voiceGuidanceOn = false
+        voiceAssistant = .device
+        ncButtonMode = .all
+        multipointOn = true
+        autoSwitchOn = true
+        pairingModeOn = false
+        pairedDevices = PairedDeviceList(devices: [
+          PairedDevice(
+            address: "02:00:00:00:00:01", name: "MacBook Air", connectionSlot: 1,
+            isPlaybackSource: true),
+          PairedDevice(
+            address: "02:00:00:00:00:02", name: "iPhone", connectionSlot: 2, isPlaybackSource: false
+          ),
+        ])
+      }
     }
-    link.onFrame = { [weak self] frame in
-      self?.handle(frame)
+  #else
+    func ensureStarted() {
+      guard link == nil else { return }
+      let link = SonyLink()
+      link.onState = { [weak self] state in
+        self?.handleLinkState(state)
+      }
+      link.onFrame = { [weak self] frame in
+        self?.handle(frame)
+      }
+      self.link = link
+      link.start()
     }
-    self.link = link
-    link.start()
-  }
+  #endif
 
   func stop() {
     link?.stop()

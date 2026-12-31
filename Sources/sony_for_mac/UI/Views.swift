@@ -5,74 +5,98 @@ struct PanelView: View {
   var openDashboard: () -> Void = {}
 
   var body: some View {
+    // Leave room for the popover arrow. A confirmation plus multipoint controls
+    // can exceed a small display even though the usual panel fits without scrolling.
+    let limit = (NSScreen.main?.visibleFrame.height ?? 760) - 80
+    VStack(spacing: 0) {
+      ViewThatFits(in: .vertical) {
+        content
+        ScrollView { content }.frame(height: limit)
+      }
+      .frame(maxHeight: limit)
+      ConnectionFooter(openDashboard: openDashboard)
+    }
+    .frame(width: 390)
+    .fixedSize(horizontal: false, vertical: true)
+    .xmPaper()
+  }
+
+  private var content: some View {
     VStack(spacing: 0) {
       StatusHeader(compact: true)
-      VStack(alignment: .leading, spacing: 10) {
+      VStack(spacing: 14) {
         HeadphoneAlertBanner()
         if controller.isReady {
           AmbientSection(compact: true)
           ProfileSection(compact: true)
           CompactDevicesBar()
           PlaybackControls(compact: true)
-            .padding(12)
-            .xmCardSurface()
         } else {
-          ConnectionGuide()
-            .padding(6)
+          ConnectionGuide().padding(.horizontal, 8)
         }
       }
-      .padding(12)
-      ConnectionFooter(openDashboard: openDashboard)
+      .padding(.horizontal, 20)
+      .padding(.vertical, 16)
     }
-    .frame(width: 382)
-    .fixedSize(horizontal: false, vertical: true)
-    .background(XMTheme.canvas)
-    .onAppear { controller.ensureStarted() }
   }
 }
 
 struct MainWindowView: View {
+  var body: some View {
+    VStack(spacing: 0) {
+      ScrollView { DashboardContent() }
+      ConnectionFooter()
+    }
+    .xmPaper()
+    .frame(minWidth: 820, idealWidth: 960, minHeight: 600, idealHeight: 820)
+    .navigationTitle("Sony for Mac")
+  }
+}
+
+struct DashboardContent: View {
   @EnvironmentObject private var controller: HeadphoneController
 
   var body: some View {
-    VStack(spacing: 0) {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 18) {
-          StatusHeader()
-            .clipShape(.rect(cornerRadius: 20))
-          HeadphoneAlertBanner()
-          ProfileSection()
-          if controller.isReady {
-            HStack(alignment: .top, spacing: 16) {
-              VStack(spacing: 16) {
-                AmbientSection()
-                EQSection()
-                AudioSection()
-                ControlsSection()
-              }
-              .frame(maxWidth: .infinity)
-              VStack(spacing: 16) {
-                ControlCard("Playback", symbol: "music.note") { PlaybackControls() }
-                SoundPressureSection()
-                ConnectionSection()
-                DevicesSection()
-                PowerSection()
-              }
-              .frame(maxWidth: .infinity)
-            }
+    VStack(alignment: .leading, spacing: 20) {
+      StatusHeader()
+      HeadphoneAlertBanner()
+      if !controller.isReady { ConnectionGuide() }
+      ProfileSection()
+      if controller.isReady {
+        HStack(alignment: .top, spacing: 16) {
+          VStack(spacing: 16) {
+            AmbientSection()
+            EQSection()
+            AudioSection()
+            ControlsSection()
           }
-          AutomationSection()
+          .frame(maxWidth: .infinity)
+          VStack(spacing: 16) {
+            ControlCard("Playback", symbol: "music.note") { PlaybackControls() }
+            SoundPressureSection()
+            ConnectionSection()
+            DevicesSection()
+            PowerSection()
+          }
+          .frame(maxWidth: .infinity)
         }
-        .padding(22)
-        .frame(maxWidth: 1120)
-        .frame(maxWidth: .infinity)
       }
-      ConnectionFooter()
+      AutomationSection()
     }
-    .background(XMTheme.canvas)
-    .frame(minWidth: 820, idealWidth: 960, minHeight: 600, idealHeight: 820)
-    .navigationTitle("Sony for Mac")
-    .onAppear { controller.ensureStarted() }
+    .padding(22)
+    .frame(maxWidth: 1120)
+    .frame(maxWidth: .infinity)
+  }
+}
+
+extension ListeningProfile {
+  fileprivate var landscape: Landscape {
+    switch self {
+    case .focus: .lakeWindow
+    case .commute: .grove
+    case .aware: .valley
+    case .podcast: .afterglow
+    }
   }
 }
 
@@ -81,19 +105,24 @@ struct ProfileSection: View {
   var compact = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      if !compact {
-        HStack {
-          Text("Listening profiles")
-            .font(.title3.weight(.semibold))
-            .accessibilityAddTraits(.isHeader)
-          Spacer()
+    VStack(alignment: .leading, spacing: compact ? 5 : 8) {
+      HStack(alignment: .firstTextBaseline) {
+        Text(compact ? "Profiles" : "Listening profiles")
+          .font(compact ? .system(size: 16, weight: .semibold, design: .serif) : XMTheme.heading)
+          .accessibilityAddTraits(.isHeader)
+        Spacer(minLength: 8)
+        if compact, let selected = controller.selectedProfile {
+          Text(selected.detail)
+            .font(.system(.body, design: .serif).italic())
+            .foregroundStyle(XMTheme.secondaryText)
+        } else if !compact {
           Text(hint)
             .font(.callout)
             .foregroundStyle(XMTheme.secondaryText)
+            .multilineTextAlignment(.trailing)
         }
       }
-      HStack(spacing: compact ? 7 : 12) {
+      HStack(alignment: .top, spacing: compact ? 6 : 10) {
         ForEach(ListeningProfile.allCases) { profile in
           ProfileTile(
             profile: profile,
@@ -104,18 +133,17 @@ struct ProfileSection: View {
           )
         }
       }
-      if compact, let notice = controller.notice {
-        Label(notice, systemImage: "info.circle")
-          .font(.caption).foregroundStyle(XMTheme.accent)
-          .fixedSize(horizontal: false, vertical: true)
-      }
+      .padding(.horizontal, -3)
+      if compact { DeviceNotice(text: controller.notice) }
     }
   }
 
   private var hint: String {
     if !controller.isReady { return "Connect your headphones to apply a profile." }
     if let notice = controller.notice { return notice }
-    if let active = controller.selectedProfile { return "Click \(active.title) again to restore your settings." }
+    if let active = controller.selectedProfile {
+      return "Click \(active.title) again to restore your settings."
+    }
     return "Changes listening mode, EQ and Speak-to-Chat. Volume stays the same."
   }
 }
@@ -130,22 +158,17 @@ private struct ProfileTile: View {
   @State private var hovered = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  private var ink: Color {
-    switch profile {
-    case .focus: XMTheme.color(light: 0x604490, dark: 0xCCB2FF)
-    case .commute: XMTheme.color(light: 0x944012, dark: 0xFFB17B)
-    case .aware: XMTheme.color(light: 0x16634B, dark: 0x82DBB2)
-    case .podcast: XMTheme.color(light: 0x315D95, dark: 0x95C6FF)
-    }
-  }
-
   var body: some View {
     if available {
       Button(action: action) { tile }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help(selected ? "\(profile.summary)\nClick to restore your previous settings" : profile.summary)
-        .accessibilityLabel(selected ? "Turn off \(profile.title)" : "Apply \(profile.title): \(profile.summary)")
+        .help(
+          selected ? "\(profile.summary)\nClick to restore your previous settings" : profile.summary
+        )
+        .accessibilityLabel(
+          selected ? "Turn off \(profile.title)" : "Apply \(profile.title): \(profile.summary)"
+        )
         .accessibilityAddTraits(selected ? .isSelected : [])
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
     } else {
@@ -154,82 +177,35 @@ private struct ProfileTile: View {
   }
 
   private var tile: some View {
-    VStack(alignment: compact ? .center : .leading, spacing: compact ? 6 : 8) {
-      Image(systemName: profile.symbol)
-        .font(.system(compact ? .title3 : .title2, weight: .medium))
-        .foregroundStyle(ink)
-        .frame(height: compact ? 18 : 28)
-        .accessibilityHidden(true)
-      Text(profile.title)
-        .font(compact ? .caption.weight(.semibold) : .headline)
+    let radius: CGFloat = compact ? 10 : 14
+    return VStack(spacing: compact ? 4 : 6) {
+      profile.landscape.painting
+        .frame(height: compact ? 50 : 108)
+        .clipShape(.rect(cornerRadius: radius))
+        .padding(3)
+        .overlay {
+          RoundedRectangle(cornerRadius: radius + 3)
+            .strokeBorder(XMTheme.accent.opacity(selected ? 1 : hovered ? 0.55 : 0), lineWidth: 2)
+        }
+      HStack(spacing: 3) {
+        if selected { Image(systemName: "checkmark").font(.caption.bold()) }
+        Text(profile.title).lineLimit(1).minimumScaleFactor(0.9)
+      }
+      .font(
+        compact
+          ? .body.weight(selected ? .bold : .medium)
+          : .system(size: 16, weight: .semibold, design: .serif)
+      )
+      .foregroundStyle(selected ? XMTheme.accent : XMTheme.ink)
       if !compact {
         Text(profile.detail)
           .font(.callout)
           .foregroundStyle(XMTheme.secondaryText)
+          .multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
-          .frame(minHeight: 32, alignment: .topLeading)
       }
     }
-    .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-    .padding(compact ? 9 : 15)
-    .background(alignment: .topTrailing) {
-      if !compact {
-        ProfileLines(profile: profile, ink: ink)
-          .frame(width: 115, height: 54)
-      }
-    }
-    .background(ink.opacity(selected ? 0.24 : hovered ? 0.16 : 0.085))
-    .background(XMTheme.surface)
-    .clipShape(.rect(cornerRadius: compact ? 12 : 16))
-    .overlay {
-      RoundedRectangle(cornerRadius: compact ? 12 : 16)
-        .strokeBorder(ink.opacity(selected ? 1 : hovered ? 0.65 : 0.17), lineWidth: selected ? 2 : 1)
-    }
-    .overlay(alignment: .topTrailing) {
-      if selected {
-        Image(systemName: "checkmark.circle.fill")
-          .font(compact ? .caption : .title3)
-          .foregroundStyle(XMTheme.surface, ink)
-          .padding(compact ? 5 : 10)
-      }
-    }
-    .contentShape(.rect(cornerRadius: compact ? 12 : 16))
-  }
-}
-
-/// Different contours for each profile, kept clear of the label and icon.
-private struct ProfileLines: View {
-  let profile: ListeningProfile
-  let ink: Color
-
-  var body: some View {
-    Canvas { context, size in
-      let fade = GraphicsContext.Shading.linearGradient(
-        Gradient(colors: [.clear, ink.opacity(0.58)]), startPoint: .zero,
-        endPoint: CGPoint(x: size.width, y: 0))
-      for index in 0..<12 {
-        let offset = CGFloat(index) * 3.5
-        var path = Path()
-        path.move(to: CGPoint(x: 0, y: offset + 16))
-        switch profile {
-        case .focus:
-          path.addCurve(to: CGPoint(x: 120, y: offset - 36),
-                        control1: CGPoint(x: 76, y: offset + 45), control2: CGPoint(x: 50, y: offset - 36))
-        case .commute:
-          path.addLine(to: CGPoint(x: 46, y: offset + 16))
-          path.addLine(to: CGPoint(x: 88, y: offset - 26))
-          path.addLine(to: CGPoint(x: 120, y: offset - 26))
-        case .aware:
-          path.addCurve(to: CGPoint(x: 120, y: offset - 14),
-                        control1: CGPoint(x: 72, y: offset - 62), control2: CGPoint(x: 54, y: offset + 60))
-        case .podcast:
-          for x in stride(from: 12, through: 120, by: 12) {
-            path.addLine(to: CGPoint(x: CGFloat(x), y: x.isMultiple(of: 24) ? offset + 16 : offset - CGFloat(x) / 3))
-          }
-        }
-        context.stroke(path, with: fade, lineWidth: 1)
-      }
-    }
-    .accessibilityHidden(true)
+    .frame(maxWidth: .infinity)
+    .contentShape(Rectangle())
   }
 }

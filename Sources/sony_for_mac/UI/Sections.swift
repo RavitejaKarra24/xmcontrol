@@ -21,78 +21,117 @@ struct StatusHeader: View {
   }
 
   var body: some View {
-    HStack(spacing: 0) {
-      VStack(alignment: .leading, spacing: compact ? 7 : 12) {
-        HStack(spacing: 7) {
-          Circle()
-            .fill(controller.isReady ? XMTheme.success : XMTheme.warning)
-            .frame(width: 7, height: 7)
-          Text(status)
-            .font((compact ? Font.caption : .callout).weight(.medium))
+    VStack(spacing: 8) {
+      if compact {
+        illustration.clipShape(OrchardHorizon())
+        HStack(spacing: 12) {
+          OrchardSprig()
+          modelName
+          OrchardSprig().scaleEffect(x: -1, y: 1)
         }
-        Text(model)
-          .font(compact ? .title.bold() : .system(size: 34, weight: .bold))
-          .lineLimit(1)
-          .minimumScaleFactor(0.75)
-          .accessibilityAddTraits(.isHeader)
-        if controller.isReady {
-          metrics
-        } else if !compact {
-          ConnectionGuide()
+        .padding(.horizontal, 18)
+        if controller.isReady { metrics.foregroundStyle(XMTheme.secondaryText) }
+      } else {
+        illustration.clipShape(.rect(cornerRadius: 20))
+      }
+    }
+  }
+
+  private var modelName: some View {
+    Text(model)
+      .font(.system(size: compact ? 26 : 39, weight: .medium, design: .serif))
+      .lineLimit(1)
+      .minimumScaleFactor(0.75)
+      .accessibilityAddTraits(.isHeader)
+  }
+
+  private var illustration: some View {
+    Landscape.orchard.painting
+      .frame(height: compact ? 246 : 286)
+      .overlay {
+        if compact {
+          LinearGradient(
+            colors: [.black.opacity(0.58), .clear], startPoint: .top,
+            endPoint: UnitPoint(x: 0.5, y: 0.34))
+        } else {
+          LinearGradient(
+            colors: [XMTheme.ink.opacity(0.94), XMTheme.ink.opacity(0.68), .clear],
+            startPoint: .leading, endPoint: UnitPoint(x: 0.54, y: 0.5))
         }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.leading, compact ? 18 : 30)
-      .padding(.vertical, compact ? 16 : 26)
-      Spacer(minLength: compact ? 154 : 320)
+      .overlay(alignment: .topLeading) {
+        HStack(spacing: 8) {
+          Blossom().fill(XMTheme.gold).frame(width: 27, height: 27).accessibilityHidden(true)
+          Text("Sony").font(.system(size: 28, weight: .medium, design: .serif))
+          if compact {
+            Spacer()
+            connection
+          }
+        }
+        .padding(.horizontal, compact ? 19 : 30)
+        .padding(.top, compact ? 14 : 24)
+      }
+      .overlay(alignment: .bottomLeading) {
+        if !compact {
+          VStack(alignment: .leading, spacing: 9) {
+            connection
+            modelName
+            if controller.isReady { metrics }
+          }
+          .padding(30)
+          .frame(maxWidth: 410, alignment: .leading)
+        }
+      }
+      .foregroundStyle(XMTheme.surface)
+      .shadow(color: .black.opacity(0.32), radius: 2, y: 1)
+      .overlay(alignment: compact ? .bottomLeading : .trailing) {
+        HeadphoneArtwork(
+          ancMode: controller.anc.mode, isConnected: controller.isReady, compact: compact
+        )
+        .frame(width: compact ? 166 : 250, height: compact ? 166 : 258)
+        .padding(.bottom, compact ? 10 : 0)
+        .padding(.trailing, compact ? 0 : 15)
+      }
+  }
+
+  private var connection: some View {
+    HStack(spacing: 6) {
+      Image(systemName: controller.isReady ? "checkmark.circle.fill" : "headphones")
+        .foregroundStyle(XMTheme.gold).accessibilityHidden(true)
+      Text(status).font(.body.weight(.medium))
     }
-    .frame(minHeight: compact ? 124 : controller.isReady ? 178 : 236)
-    .background {
-      HeadphoneBackdrop(
-        ancMode: controller.anc.mode,
-        isConnected: controller.isReady,
-        compact: compact
-      )
-    }
-    .overlay(alignment: .trailing) {
-      HeadphoneArtwork(
-        ancMode: controller.anc.mode,
-        isConnected: controller.isReady,
-        compact: compact
-      )
-      .frame(width: compact ? 156 : 320)
-    }
-    .background(Color(red: 0.145, green: 0.137, blue: 0.137))
-    .clipped()
-    .environment(\.colorScheme, .dark)
+    .padding(.horizontal, 11).padding(.vertical, 6)
+    .background(XMTheme.ink.opacity(0.9), in: Capsule())
+    .overlay { Capsule().strokeBorder(XMTheme.canvas.opacity(0.44)) }
   }
 
   private var metrics: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: compact ? 10 : 18) {
-        if let battery = controller.battery {
-          let symbol = battery.charging == .charging
-            ? "battery.100.bolt" : "battery.\(Int((Double(battery.percent) / 25).rounded()) * 25)"
-          Label("\(battery.percent)%", systemImage: symbol)
-            .foregroundStyle(battery.percent <= 20 && battery.charging != .charging ? XMTheme.warning : XMTheme.success)
-            .accessibilityLabel("Battery \(battery.percent) percent\(battery.charging == .charging ? ", charging" : "")")
-        }
-        if controller.codec != .unsettled {
-          Label(controller.codec.label, systemImage: "waveform")
-        }
-        if compact, let level = controller.soundPressure.decibels {
-          Label("\(level) dB", systemImage: "ear")
-            .help("Sound pressure reported by your headphones")
-        }
+    HStack(spacing: compact ? 13 : 18) {
+      if let battery = controller.battery {
+        let symbol =
+          battery.charging == .charging
+          ? "battery.100.bolt" : "battery.\(Int((Double(battery.percent) / 25).rounded()) * 25)"
+        Label("\(battery.percent)%", systemImage: symbol)
+          .foregroundStyle(
+            battery.percent <= 20 && battery.charging != .charging
+              ? (compact ? XMTheme.warning : XMTheme.gold)
+              : (compact ? XMTheme.success : XMTheme.surface)
+          )
+          .accessibilityLabel(
+            "Battery \(battery.percent) percent\(battery.charging == .charging ? ", charging" : "")"
+          )
       }
-      .font((compact ? Font.caption : .body).weight(.semibold).monospacedDigit())
-      .fixedSize()
-      if !controller.firmware.isEmpty {
-        Text("Firmware \(controller.firmware)")
-          .font(compact ? .caption : .callout)
-          .foregroundStyle(XMTheme.secondaryText)
+      if controller.codec != .unsettled {
+        Label(controller.codec.label, systemImage: "waveform")
       }
+      if compact, let level = controller.soundPressure.decibels {
+        Label("\(level) dB", systemImage: "ear")
+          .help("Sound pressure reported by your headphones")
+      }
+      if !controller.firmware.isEmpty { Text("Firmware \(controller.firmware)") }
     }
+    .font((compact ? Font.callout : .body).weight(.medium).monospacedDigit())
+    .padding(.horizontal, compact ? 16 : 0)
   }
 }
 
@@ -101,18 +140,21 @@ struct ConnectionGuide: View {
   @State private var hovered = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(spacing: 12) {
       if controller.conn.isUp || controller.conn == .connecting {
         HStack {
           ProgressView().controlSize(.small)
-          Text(controller.conn.isUp ? "Reading your headphone settings…" : "Opening the control channel…")
+          Text(
+            controller.conn.isUp
+              ? "Reading your headphone settings…" : "Connecting to your headphones…")
         }
       } else {
         if case .failed(let reason) = controller.conn {
           Text("\(reason). Retrying automatically.")
             .foregroundStyle(XMTheme.warning)
         }
-        Text("Turn on your headphones and connect them to this Mac as an audio device.")
+        Text("Turn on your headphones and choose them in this Mac’s Bluetooth settings.")
+          .font(.body)
           .fixedSize(horizontal: false, vertical: true)
         Button {
           if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
@@ -127,7 +169,7 @@ struct ConnectionGuide: View {
           .padding(.horizontal, 14)
           .padding(.vertical, 9)
           .foregroundStyle(XMTheme.onAccent)
-          .background(XMTheme.accent, in: .rect(cornerRadius: 10))
+          .background(XMTheme.accent, in: Capsule())
           .brightness(hovered ? 0.06 : 0)
         }
         .buttonStyle(.plain)
@@ -138,6 +180,8 @@ struct ConnectionGuide: View {
           .fixedSize(horizontal: false, vertical: true)
       }
     }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity)
   }
 }
 
@@ -150,7 +194,7 @@ struct AmbientSection: View {
 
   var body: some View {
     ControlCard("Listening mode", symbol: "waveform", compact: compact) {
-      HStack(spacing: 7) {
+      HStack(spacing: 2) {
         ForEach(ANCMode.allCases) { mode in
           ListeningModeButton(
             mode: mode,
@@ -160,6 +204,8 @@ struct AmbientSection: View {
           )
         }
       }
+      .padding(3)
+      .background(XMTheme.inset, in: Capsule())
 
       if controller.anc.mode == .ambient {
         if compact {
@@ -248,28 +294,18 @@ private struct ListeningModeButton: View {
 
   var body: some View {
     Button(action: action) {
-      VStack(spacing: 6) {
+      HStack(spacing: 5) {
         Image(systemName: mode.symbol)
-          .font(.system(compact ? .callout : .body, weight: .semibold))
+          .foregroundStyle(selected ? XMTheme.gold : XMTheme.secondaryText)
         Text(compact ? mode.shortTitle : mode.title)
-          .font((compact ? Font.caption : .callout).weight(.semibold))
           .lineLimit(1)
-          .minimumScaleFactor(0.8)
+          .minimumScaleFactor(0.88)
       }
-      .foregroundStyle(selected ? XMTheme.onAccent : Color.primary)
-      .frame(maxWidth: .infinity, minHeight: compact ? 48 : 70)
-      .background(
-        selected ? XMTheme.accent : hovered ? XMTheme.surfaceHover : XMTheme.inset,
-        in: .rect(cornerRadius: 10))
-      .overlay(alignment: .topTrailing) {
-        if selected {
-          Image(systemName: "checkmark")
-            .font(.caption2.bold())
-            .foregroundStyle(XMTheme.onAccent)
-            .padding(6)
-        }
-      }
-      .contentShape(.rect(cornerRadius: 10))
+      .font(.body.weight(selected ? .semibold : .medium))
+      .foregroundStyle(selected ? XMTheme.onAccent : XMTheme.secondaryText)
+      .frame(maxWidth: mode == .off ? 72 : .infinity, minHeight: 36)
+      .background(selected ? XMTheme.accent : hovered ? XMTheme.surface : .clear, in: Capsule())
+      .contentShape(Capsule())
     }
     .buttonStyle(.plain)
     .onHover { hovered = $0 }
@@ -412,9 +448,9 @@ private struct EQBandControl: View {
             .position(x: width / 2, y: (height / 2 + knobY) / 2)
 
           Circle()
-            .fill(wireValue == 10 && !hovered ? Color.primary : XMTheme.accent)
+            .fill(XMTheme.gold)
             .frame(width: hovered ? 16 : 14, height: hovered ? 16 : 14)
-            .overlay { Circle().strokeBorder(XMTheme.surface, lineWidth: 1.5) }
+            .overlay { Circle().strokeBorder(XMTheme.accent, lineWidth: 2) }
             .position(x: width / 2, y: knobY)
         }
         .contentShape(Rectangle())
@@ -704,13 +740,13 @@ struct PowerSection: View {
       } label: {
         Label("Power off headphones", systemImage: "power")
           .font(.callout.weight(.medium))
-          .foregroundStyle(.red)
+          .foregroundStyle(XMTheme.warning)
           .frame(maxWidth: .infinity)
           .padding(.vertical, 8)
-          .background(Color.red.opacity(0.07), in: .rect(cornerRadius: 10))
+          .background(XMTheme.warning.opacity(0.07), in: .rect(cornerRadius: 10))
           .overlay {
             RoundedRectangle(cornerRadius: 10)
-              .strokeBorder(Color.red.opacity(0.22), lineWidth: 0.75)
+              .strokeBorder(XMTheme.warning.opacity(0.22), lineWidth: 0.75)
           }
       }
       .buttonStyle(.plain)
@@ -758,7 +794,7 @@ struct ConnectionFooter: View {
     .buttonStyle(.borderless)
     .font(.callout.weight(.medium))
     .foregroundStyle(XMTheme.secondaryText)
-    .padding(.horizontal, openDashboard == nil ? 22 : 16)
+    .padding(.horizontal, openDashboard == nil ? 22 : 20)
     .padding(.vertical, 13)
     .background(XMTheme.surface)
     .overlay(alignment: .top) { InsetDivider() }
