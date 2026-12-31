@@ -18,7 +18,7 @@ struct Snapshots {
       let automation = Automation(controller: controller, defaults: defaults)
       if state != "offline" {
         let simple = state == "connected"
-        controller.preview(profile: simple ? .commute : nil, detailed: !simple)
+        controller.preview(profile: simple ? .commute : nil, detailed: true)
       }
       if state == "alert" {
         controller.pendingAlert = HeadphoneAlert(messageType: 0x06, actionType: 1)

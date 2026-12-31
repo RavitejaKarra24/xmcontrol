@@ -6,11 +6,20 @@ Control noise cancelling, transparency, equalizer, live sound pressure, multipoi
 
 ### Menu bar quick panel
 
-<p align="center">
-  <img src="Docs/orchard-panel.png" width="340" alt="Sony menu bar panel in Noise Cancelling mode with Silver WH-1000XM5 and Commute profile selected" />
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="Docs/orchard-panel-transparency.png" width="340" alt="Sony menu bar panel in Transparency mode with Midnight Blue WH-1000XM5, Focus on Voice, and multipoint device switcher" />
-</p>
+<table align="center">
+  <tr>
+    <th align="center">Noise cancelling · Silver</th>
+    <th align="center">Transparency · Midnight Blue</th>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="Docs/orchard-panel.png" width="340" alt="Sony menu bar panel in Noise Cancelling mode with Silver WH-1000XM5, Commute profile, and multipoint device switcher" />
+    </td>
+    <td align="center" valign="top">
+      <img src="Docs/orchard-panel-transparency.png" width="340" alt="Sony menu bar panel in Transparency mode with Midnight Blue WH-1000XM5, Focus on Voice, and multipoint device switcher" />
+    </td>
+  </tr>
+</table>
 
 ### Full dashboard
 
